@@ -3,6 +3,7 @@ import { Play } from 'lucide-react';
 import { INITIAL_CASES } from './data/initialCases.js';
 import { speechService } from './services/speechService.js';
 import { evaluateStation } from './services/evaluator.js';
+import { generatePatientReply } from './services/geminiService.js';
 import HeaderBar from './components/HeaderBar.jsx';
 import SceneViewport from './components/SceneViewport.jsx';
 import ClinicalPanel from './components/ClinicalPanel.jsx';
@@ -29,6 +30,11 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(activeCase.durationSeconds);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const [apiKey, setApiKey] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return localStorage.getItem('osce_gemini_key') || '';
+  });
 
   const [messages, setMessages] = useState([]);
   const [sessionState, setSessionState] = useState(createEmptySession());
@@ -66,6 +72,15 @@ export default function App() {
 
     return () => clearInterval(timer);
   }, [stationStarted, timeLeft, evaluation]);
+
+  const handleSaveApiKey = (value) => {
+    const clean = value.trim();
+    setApiKey(clean);
+    if (typeof window !== 'undefined') {
+      if (clean) localStorage.setItem('osce_gemini_key', clean);
+      else localStorage.removeItem('osce_gemini_key');
+    }
+  };
 
   const handleToggleVoice = () => {
     const next = !voiceEnabled;
@@ -121,13 +136,13 @@ export default function App() {
     speechService.speak(topic.response);
   };
 
-  const handleSendFreeQuestion = (text) => {
+  const handleSendFreeQuestion = async (text) => {
     const normalized = text.toLowerCase();
     const matchedTopic = activeCase.anamneseTopics.find((t) =>
       t.keywords.some((kw) => normalized.includes(kw))
     );
 
-    const reply = matchedTopic
+    const localFallback = matchedTopic
       ? matchedTopic.response
       : 'Não saberia dizer com certeza sobre isso, doutor, mas o que mais preocupa mesmo é o quadro que te contei.';
 
@@ -140,12 +155,17 @@ export default function App() {
       }));
     }
 
-    setMessages((prev) => [
-      ...prev,
-      { sender: 'doctor', text },
-      { sender: 'patient', text: reply },
-    ]);
+    setMessages((prev) => [...prev, { sender: 'doctor', text }]);
 
+    const { text: reply } = await generatePatientReply({
+      apiKey,
+      caseData: activeCase,
+      messages,
+      userQuestion: text,
+      fallbackReply: localFallback,
+    });
+
+    setMessages((prev) => [...prev, { sender: 'patient', text: reply }]);
     speechService.speak(reply);
   };
 
@@ -220,6 +240,8 @@ export default function App() {
 
       {viewMode === 'creator' ? (
         <CaseCreatorModal
+          apiKey={apiKey}
+          onSaveApiKey={handleSaveApiKey}
           onSaveCase={handleSaveNewCase}
           onCancel={() => setViewMode('student')}
         />

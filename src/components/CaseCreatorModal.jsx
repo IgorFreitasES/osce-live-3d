@@ -81,6 +81,35 @@ export default function CaseCreatorModal({ onSaveCase, onCancel }) {
           </p>
         </div>
 
+<div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2 text-xs">
+  <div className="flex items-center justify-between gap-2">
+    <label className="font-semibold text-cyan-300">
+      Gemini API Key (salva apenas neste navegador)
+    </label>
+    <span className="text-[11px] text-slate-400">
+      {apiKey ? 'IA ativa no chat livre' : 'Sem chave: usando respostas locais'}
+    </span>
+  </div>
+  <div className="flex gap-2">
+    <input
+      type="password"
+      value={apiKey}
+      onChange={(e) => onSaveApiKey(e.target.value)}
+      placeholder="Cole sua chave AIza... do Google AI Studio"
+      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono-code"
+    />
+    {apiKey && (
+      <button
+        type="button"
+        onClick={() => onSaveApiKey('')}
+        className="px-3 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
+      >
+        Limpar
+      </button>
+    )}
+  </div>
+</div>
+
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
