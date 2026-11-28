@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Save } from 'lucide-react';
 
-/**
- * Painel do Professor / Criador para cadastrar novas estações OSCE
- * (ex: Icterícia Neonatal, IVAS, Sepse Neonatal, Doenças Exantemáticas)
- */
-export default function CaseCreatorModal({ onSaveCase, onCancel }) {
+export default function CaseCreatorModal({
+  apiKey = '',
+  onSaveApiKey,
+  onSaveCase,
+  onCancel,
+}) {
   const [title, setTitle] = useState('');
   const [specialty, setSpecialty] = useState('Pediatria');
   const [scenario, setScenario] = useState('consultorio');
