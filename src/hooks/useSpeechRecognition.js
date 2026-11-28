@@ -6,10 +6,22 @@ export function useSpeechRecognition({
   onTranscript,
 }) {
   const recognitionRef = useRef(null);
+  const onTranscriptRef = useRef(onTranscript);
+  const disabledRef = useRef(disabled);
+  const sentFinalInSessionRef = useRef(false);
+
   const [isSupported, setIsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    onTranscriptRef.current = onTranscript;
+  }, [onTranscript]);
+
+  useEffect(() => {
+    disabledRef.current = disabled;
+  }, [disabled]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -29,9 +41,11 @@ export function useSpeechRecognition({
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
+      sentFinalInSessionRef.current = false;
       setError('');
       setInterimTranscript('');
       setIsListening(true);
+      console.log('[SpeechRecognition] Escuta iniciada');
     };
 
     recognition.onresult = (event) => {
@@ -48,28 +62,35 @@ export function useSpeechRecognition({
         }
       }
 
-      setInterimTranscript(interim.trim());
+      const cleanedInterim = interim.trim();
+      setInterimTranscript(cleanedInterim);
 
       const cleanedFinal = finalText.trim();
-      if (cleanedFinal && typeof onTranscript === 'function') {
+      if (cleanedFinal && !sentFinalInSessionRef.current) {
+        sentFinalInSessionRef.current = true;
         setInterimTranscript('');
-        onTranscript(cleanedFinal);
+        console.log('[SpeechRecognition] Texto final:', cleanedFinal);
+        if (typeof onTranscriptRef.current === 'function') {
+          onTranscriptRef.current(cleanedFinal);
+        }
       }
     };
 
     recognition.onerror = (event) => {
+      console.warn('[SpeechRecognition] Erro:', event.error);
       setIsListening(false);
       setInterimTranscript('');
       if (event.error === 'not-allowed') {
         setError('Permissão de microfone negada no navegador.');
       } else if (event.error === 'no-speech') {
-        setError('Nenhuma fala detectada.');
+        setError('Nenhuma fala detectada. Confira o microfone ativo.');
       } else if (event.error !== 'aborted') {
         setError(`Erro no microfone (${event.error}).`);
       }
     };
 
     recognition.onend = () => {
+      console.log('[SpeechRecognition] Escuta encerrada');
       setIsListening(false);
       setInterimTranscript('');
     };
@@ -83,7 +104,7 @@ export function useSpeechRecognition({
         // Ignora erro ao desmontar
       }
     };
-  }, [lang, onTranscript]);
+  }, [lang]);
 
   useEffect(() => {
     if (disabled && isListening && recognitionRef.current) {
@@ -96,14 +117,14 @@ export function useSpeechRecognition({
   }, [disabled, isListening]);
 
   const startListening = useCallback(() => {
-    if (disabled || !recognitionRef.current || isListening) return;
+    if (disabledRef.current || !recognitionRef.current || isListening) return;
     setError('');
     try {
       recognitionRef.current.start();
-    } catch {
-      // Evita erro se start() for chamado duas vezes em sequência
+    } catch (err) {
+      console.warn('[SpeechRecognition] Falha ao iniciar:', err);
     }
-  }, [disabled, isListening]);
+  }, [isListening]);
 
   const stopListening = useCallback(() => {
     if (!recognitionRef.current) return;
