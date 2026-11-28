@@ -1,9 +1,17 @@
 /**
  * Serviço de conversa natural do paciente/acompanhante via Gemini API
- * Usa modelo rápido (Gemini Flash) com fallback local caso não haja API Key.
+ * Tenta modelos Flash rápidos em ordem caso algum retorne 404 na conta,
+ * mantendo fallback local se não houver API Key ou em falha de rede.
  */
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const GEMINI_MODELS = [
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+];
+
+function buildEndpoint(model) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+}
 
 export function buildPatientSystemPrompt(caseData) {
   const topicsSummary = (caseData.anamneseTopics || [])
@@ -53,34 +61,50 @@ export async function generatePatientReply({
   });
 
   try {
-    const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey.trim())}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: buildPatientSystemPrompt(caseData) }],
-        },
-        contents: historyContents,
-        generationConfig: {
-          temperature: 0.65,
-          maxOutputTokens: 160,
-        },
-      }),
-    });
+    let aiText = '';
 
-    if (!response.ok) {
-      return { text: fallbackReply, usedAI: false };
+    for (const model of GEMINI_MODELS) {
+      const response = await fetch(
+        `${buildEndpoint(model)}?key=${encodeURIComponent(apiKey.trim())}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: {
+              parts: [{ text: buildPatientSystemPrompt(caseData) }],
+            },
+            contents: historyContents,
+            generationConfig: {
+              temperature: 0.65,
+              maxOutputTokens: 160,
+            },
+          }),
+        }
+      );
+
+      if (response.status === 404) {
+        console.warn(`[Gemini API] Modelo ${model} retornou 404, tentando próximo...`);
+        continue;
+      }
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        console.warn('[Gemini API] Erro HTTP:', response.status, errBody);
+        return { text: fallbackReply, usedAI: false };
+      }
+
+      const data = await response.json();
+      aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+      if (aiText) break;
     }
-
-    const data = await response.json();
-    const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
 
     if (!aiText) {
       return { text: fallbackReply, usedAI: false };
     }
 
     return { text: aiText, usedAI: true };
-  } catch {
+  } catch (err) {
+    console.warn('[Gemini API] Falha de rede:', err);
     return { text: fallbackReply, usedAI: false };
   }
 }
