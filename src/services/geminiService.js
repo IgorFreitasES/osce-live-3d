@@ -1,15 +1,17 @@
 /**
  * Serviço de conversa natural do paciente/acompanhante via Gemini API
- * Tenta modelos Flash rápidos em ordem caso algum retorne 404 na conta,
- * mantendo fallback local se não houver API Key ou em falha de rede.
+ * Usa o proxy seguro no Cloudflare Workers por padrão (mantendo a chave oculta),
+ * ou chamada direta caso o usuário informe uma API Key própria no navegador.
  */
+const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
+
 const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
   'gemini-3.8-flash',
 ];
 
-function buildEndpoint(model) {
+function buildDirectEndpoint(model) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 }
 
@@ -43,13 +45,9 @@ export async function generatePatientReply({
   userQuestion,
   fallbackReply,
 }) {
-  if (!apiKey || !apiKey.trim()) {
-    return { text: fallbackReply, usedAI: false };
-  }
-
   const historyContents = (messages || [])
     .filter((m) => m.sender === 'doctor' || m.sender === 'patient')
-    .slice(-8)
+    .slice(-6)
     .map((m) => ({
       role: m.sender === 'doctor' ? 'user' : 'model',
       parts: [{ text: m.text }],
@@ -60,43 +58,56 @@ export async function generatePatientReply({
     parts: [{ text: userQuestion }],
   });
 
+  const requestBody = {
+    system_instruction: {
+      parts: [{ text: buildPatientSystemPrompt(caseData) }],
+    },
+    contents: historyContents,
+    generationConfig: {
+      temperature: 0.65,
+      maxOutputTokens: 160,
+    },
+  };
+
   try {
-    let aiText = '';
+    // 1. Se o usuário informou uma chave própria no navegador, chama direto
+    if (apiKey && apiKey.trim()) {
+      for (const model of GEMINI_MODELS) {
+        const response = await fetch(
+          `${buildDirectEndpoint(model)}?key=${encodeURIComponent(apiKey.trim())}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+          }
+        );
 
-    for (const model of GEMINI_MODELS) {
-      const response = await fetch(
-        `${buildEndpoint(model)}?key=${encodeURIComponent(apiKey.trim())}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: buildPatientSystemPrompt(caseData) }],
-            },
-            contents: historyContents,
-            generationConfig: {
-              temperature: 0.65,
-              maxOutputTokens: 160,
-            },
-          }),
-        }
-      );
+        if (response.status === 404) continue;
+        if (!response.ok) return { text: fallbackReply, usedAI: false };
 
-      if (response.status === 404) {
-        console.warn(`[Gemini API] Modelo ${model} retornou 404, tentando próximo...`);
-        continue;
+        const data = await response.json();
+        const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (aiText) return { text: aiText, usedAI: true };
       }
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        console.warn('[Gemini API] Erro HTTP:', response.status, errBody);
-        return { text: fallbackReply, usedAI: false };
-      }
-
-      const data = await response.json();
-      aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-      if (aiText) break;
+      return { text: fallbackReply, usedAI: false };
     }
+
+    // 2. Caso contrário, usa o proxy seguro no Cloudflare Workers (sem expor chave)
+    const response = await fetch(PROXY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestBody),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      console.warn('[OSCE Proxy] Erro HTTP:', response.status, errBody);
+      return { text: fallbackReply, usedAI: false };
+    }
+
+    const data = await response.json();
+    const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
 
     if (!aiText) {
       return { text: fallbackReply, usedAI: false };
@@ -104,7 +115,7 @@ export async function generatePatientReply({
 
     return { text: aiText, usedAI: true };
   } catch (err) {
-    console.warn('[Gemini API] Falha de rede:', err);
+    console.warn('[OSCE Proxy] Falha de rede:', err);
     return { text: fallbackReply, usedAI: false };
   }
 }
