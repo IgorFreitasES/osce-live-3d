@@ -9,6 +9,7 @@ import SceneViewport from './components/SceneViewport.jsx';
 import ClinicalPanel from './components/ClinicalPanel.jsx';
 import EvaluationModal from './components/EvaluationModal.jsx';
 import CaseCreatorModal from './components/CaseCreatorModal.jsx';
+import { useSpeechRecognition } from './hooks/useSpeechRecognition.js';
 
 const createEmptySession = () => ({
   actions: { presented: false, washedHands: false, politeTone: true },
@@ -39,6 +40,14 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [sessionState, setSessionState] = useState(createEmptySession());
   const [evaluation, setEvaluation] = useState(null);
+
+  const mic = useSpeechRecognition({
+  lang: 'pt-BR',
+  disabled: !stationStarted || isSpeaking || Boolean(evaluation),
+  onTranscript: (spokenText) => {
+    handleSendFreeQuestion(spokenText);
+  },
+});
 
   // Sincroniza estado visual quando o sintetizador de voz fala
   useEffect(() => {
@@ -108,7 +117,7 @@ export default function App() {
       introMsg,
     ]);
 
-    speechService.speak(activeCase.patient.chiefComplaint);
+    speechService.speak(activeCase.patient.chiefComplaint, activeCase);
   };
 
   const handleBasicAction = (actionKey, logText) => {
@@ -133,7 +142,7 @@ export default function App() {
       { sender: 'patient', text: topic.response },
     ]);
 
-    speechService.speak(topic.response);
+    speechService.speak(topic.response, activeCase);
   };
 
   const handleSendFreeQuestion = async (text) => {
@@ -166,7 +175,7 @@ export default function App() {
     });
 
     setMessages((prev) => [...prev, { sender: 'patient', text: reply }]);
-    speechService.speak(reply);
+    speechService.speak(reply, activeCase);
   };
 
   const handleDoPhysicalExam = (exam) => {
@@ -283,6 +292,8 @@ export default function App() {
             <ClinicalPanel
               caseData={activeCase}
               stationStarted={stationStarted}
+              isSpeaking={isSpeaking}
+              mic={mic}
               messages={messages}
               sessionState={sessionState}
               onBasicAction={handleBasicAction}

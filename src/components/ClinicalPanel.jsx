@@ -6,6 +6,8 @@ import {
   HandMetal,
   HeartPulse,
   MessageSquare,
+  Mic,
+  MicOff,
   Send,
   UserCheck,
 } from 'lucide-react';
@@ -13,6 +15,8 @@ import {
 export default function ClinicalPanel({
   caseData,
   stationStarted,
+  isSpeaking = false,
+  mic,
   messages,
   sessionState,
   onBasicAction,
@@ -44,7 +48,9 @@ export default function ClinicalPanel({
         <div className="flex flex-wrap gap-1.5">
           <button
             disabled={!stationStarted || sessionState.actions.presented}
-            onClick={() => onBasicAction('presented', 'Olá, eu sou o médico responsável pelo atendimento hoje.')}
+            onClick={() =>
+              onBasicAction('presented', 'Olá, eu sou o médico responsável pelo atendimento hoje.')
+            }
             className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
               sessionState.actions.presented
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
@@ -57,7 +63,9 @@ export default function ClinicalPanel({
 
           <button
             disabled={!stationStarted || sessionState.actions.washedHands}
-            onClick={() => onBasicAction('washedHands', '*Higienizei as mãos com álcool 70% antes de examinar.*')}
+            onClick={() =>
+              onBasicAction('washedHands', '*Higienizei as mãos com álcool 70% antes de examinar.*')
+            }
             className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
               sessionState.actions.washedHands
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
@@ -311,27 +319,79 @@ export default function ClinicalPanel({
 
       {/* Input Livre de Pergunta ao Paciente */}
       {activeTab === 'anamnese' && (
-        <form onSubmit={handleSubmit} className="p-2.5 border-t border-slate-800 bg-slate-950/70 flex gap-2">
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            disabled={!stationStarted}
-            placeholder={
-              stationStarted
-                ? 'Pergunte livremente (ex: teve febre? tem sangue nas fezes?)'
-                : 'Inicie a estação para conversar...'
-            }
-            className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-          />
-          <button
-            type="submit"
-            disabled={!stationStarted || !inputText.trim()}
-            className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/70 space-y-1.5">
+          {(mic?.isListening || mic?.interimTranscript || mic?.error) && (
+            <div className="flex items-center justify-between text-[11px] px-1">
+              <span className={mic?.error ? 'text-rose-400' : 'text-cyan-300 truncate'}>
+                {mic?.error
+                  ? mic.error
+                  : mic?.interimTranscript
+                  ? `Ouvindo: "${mic.interimTranscript}"`
+                  : 'Fale agora sua pergunta ao paciente...'}
+              </span>
+              {mic?.isListening && (
+                <button
+                  type="button"
+                  onClick={mic.stopListening}
+                  className="text-slate-400 hover:text-slate-200 underline ml-2 shrink-0 cursor-pointer"
+                >
+                  Parar
+                </button>
+              )}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="flex gap-2">
+            <input
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              disabled={!stationStarted}
+              placeholder={
+                stationStarted
+                  ? 'Pergunte livremente (ex: teve febre? tem sangue nas fezes?)'
+                  : 'Inicie a estação para conversar...'
+              }
+              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+            />
+
+            {mic?.isSupported && (
+              <button
+                type="button"
+                disabled={!stationStarted || isSpeaking}
+                onClick={mic.toggleListening}
+                title={
+                  !stationStarted
+                    ? 'Inicie a estação para usar o microfone'
+                    : isSpeaking
+                    ? 'Aguarde o paciente terminar de falar'
+                    : mic.isListening
+                    ? 'Parar captura de voz'
+                    : 'Falar pergunta ao vivo'
+                }
+                className={`px-3 py-2 rounded-lg border transition flex items-center justify-center cursor-pointer disabled:opacity-40 ${
+                  mic.isListening
+                    ? 'bg-rose-600/25 border-rose-500 text-rose-200 animate-pulse'
+                    : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                {mic.isListening ? (
+                  <MicOff className="w-4 h-4" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
+            <button
+              type="submit"
+              disabled={!stationStarted || !inputText.trim()}
+              className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );
