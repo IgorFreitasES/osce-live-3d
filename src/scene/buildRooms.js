@@ -238,88 +238,199 @@ export function buildConsultorioRoom(scene, caseData) {
 }
 
 /**
- * Constrói o Cenário 2: Enfermaria / Leito Hospitalar
- * Paciente já internado no leito com suporte de soro e monitor multiparamétrico.
+ * Constrói o Cenário 2: Enfermaria / Leito Hospitalar (estilo voxel/diorama)
+ * Paciente no leito com grades, travesseiro, manta, suporte de soro, divisória e monitor.
  */
 export function buildEnfermariaRoom(scene, caseData) {
   const roomGroup = new THREE.Group();
 
+  // Piso quadriculado claro de enfermaria
+  const floorTex = createCheckeredFloorTexture();
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(10, 10),
-    new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.7 })
+    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.72 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   roomGroup.add(floor);
 
-  const wallMat = new THREE.MeshStandardMaterial({ color: '#e0f2fe', roughness: 0.9 });
+  // Paredes claras e rodapé
+  const wallMat = new THREE.MeshStandardMaterial({ color: '#e8eff5', roughness: 0.9 });
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.6, 0.2), wallMat);
-  backWall.position.set(0, 1.8, -3.2);
-  roomGroup.add(backWall);
+  backWall.position.set(0, 1.8, -3.4);
+  backWall.receiveShadow = true;
 
-  const bedFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.3, 0.55, 2.3),
-    new THREE.MeshStandardMaterial({ color: '#475569' })
+  const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 10), wallMat);
+  sideWall.position.set(-4.5, 1.8, 0);
+  sideWall.receiveShadow = true;
+
+  const baseboardMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.7 });
+  const backBaseboard = new THREE.Mesh(new THREE.BoxGeometry(10, 0.14, 0.22), baseboardMat);
+  backBaseboard.position.set(0, 0.07, -3.39);
+  roomGroup.add(backWall, sideWall, backBaseboard);
+
+  // Régua de gases medicinais na parede ao fundo (oxigênio / vácuo / ar)
+  const gasRail = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.14, 0.08),
+    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.45 })
   );
-  bedFrame.position.set(0, 0.28, -0.6);
+  gasRail.position.set(0, 1.55, -3.26);
+  const o2Valve = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.1, 0.06),
+    new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.5 })
+  );
+  o2Valve.position.set(-0.35, 1.55, -3.2);
+  const vacValve = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.1, 0.06),
+    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.5 })
+  );
+  vacValve.position.set(0.05, 1.55, -3.2);
+  roomGroup.add(gasRail, o2Valve, vacValve);
+
+  // Cortina / divisória lateral de leito
+  const privacyCurtain = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 2.2, 1.8),
+    new THREE.MeshStandardMaterial({ color: '#93c5fd', roughness: 0.85 })
+  );
+  privacyCurtain.position.set(-1.65, 1.1, -0.7);
+  privacyCurtain.castShadow = true;
+  roomGroup.add(privacyCurtain);
+
+  // Leito hospitalar detalhado
+  const bedFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(1.36, 0.46, 2.35),
+    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
+  );
+  bedFrame.position.set(0, 0.23, -0.6);
   bedFrame.castShadow = true;
+  bedFrame.receiveShadow = true;
+
+  const headboard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.42, 0.95, 0.12),
+    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.5 })
+  );
+  headboard.position.set(0, 0.48, -1.72);
+  headboard.castShadow = true;
+
+  const footboard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.42, 0.68, 0.12),
+    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.5 })
+  );
+  footboard.position.set(0, 0.34, 0.52);
+  footboard.castShadow = true;
 
   const mattress = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.18, 2.2),
-    new THREE.MeshStandardMaterial({ color: '#ffffff' })
+    new THREE.BoxGeometry(1.22, 0.18, 2.15),
+    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 })
   );
-  mattress.position.set(0, 0.62, -0.6);
-  roomGroup.add(bedFrame, mattress);
+  mattress.position.set(0, 0.55, -0.6);
+  mattress.receiveShadow = true;
+
+  const pillow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.11, 0.36),
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.75 })
+  );
+  pillow.position.set(0, 0.69, -1.38);
+
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(1.25, 0.2, 1.15),
+    new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.75 })
+  );
+  blanket.position.set(0, 0.56, -0.05);
+  blanket.castShadow = true;
+
+  // Grades laterais do leito
+  const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.4 });
+  const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 1.25), railMat);
+  leftRail.position.set(-0.68, 0.72, -0.55);
+  const rightRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 1.25), railMat);
+  rightRail.position.set(0.68, 0.72, -0.55);
+
+  roomGroup.add(
+    bedFrame,
+    headboard,
+    footboard,
+    mattress,
+    pillow,
+    blanket,
+    leftRail,
+    rightRail
+  );
+
+  // Suporte de soro com frasco
+  const ivBase = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.06, 0.36),
+    new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5 })
+  );
+  ivBase.position.set(-0.95, 0.03, -1.45);
 
   const ivPole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 2.1),
-    new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7 })
+    new THREE.BoxGeometry(0.05, 2.05, 0.05),
+    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.35 })
   );
-  ivPole.position.set(-0.95, 1.05, -1.4);
-  const ivBag = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.26, 0.08),
-    new THREE.MeshStandardMaterial({ color: '#38bdf8', transparent: true, opacity: 0.75 })
-  );
-  ivBag.position.set(-0.95, 1.85, -1.4);
-  roomGroup.add(ivPole, ivBag);
+  ivPole.position.set(-0.95, 1.05, -1.45);
 
-  const monitorStand = new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 1.1, 0.45),
-    new THREE.MeshStandardMaterial({ color: '#1e293b' })
+  const ivBag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.26, 0.09),
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.8,
+      roughness: 0.2,
+    })
   );
-  monitorStand.position.set(1.1, 0.55, -1.3);
+  ivBag.position.set(-0.95, 1.88, -1.36);
+  roomGroup.add(ivBase, ivPole, ivBag);
+
+  // Mesinha de cabeceira + Monitor Multiparamétrico
+  const standCabinet = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.82, 0.52),
+    new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.5 })
+  );
+  standCabinet.position.set(1.15, 0.41, -1.35);
+  standCabinet.castShadow = true;
+
+  const monitorBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.34, 0.14),
+    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 })
+  );
+  monitorBody.position.set(1.15, 1.02, -1.35);
+  monitorBody.castShadow = true;
 
   const monitorScreen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.32, 0.08),
+    new THREE.BoxGeometry(0.38, 0.25, 0.03),
     new THREE.MeshStandardMaterial({
-      color: '#020617',
+      color: '#064e3b',
       emissive: '#10b981',
       emissiveIntensity: 0.45,
     })
   );
-  monitorScreen.position.set(1.1, 1.28, -1.3);
-  roomGroup.add(monitorStand, monitorScreen);
+  monitorScreen.position.set(1.15, 1.02, -1.27);
+  roomGroup.add(standCabinet, monitorBody, monitorScreen);
 
+  // Paciente deitado sobre o colchão
   const patient = createHumanFigure({
     shirtColor: caseData.patient.shirtColor || '#60a5fa',
     scale: caseData.specialty === 'Pediatria' ? 0.8 : 1,
   });
-  patient.group.rotation.x = -Math.PI / 2 + 0.18;
-  patient.group.position.set(0, 0.82, -1.35);
+  patient.group.rotation.x = -Math.PI / 2;
+  patient.group.position.set(0, 0.72, -1.25);
   roomGroup.add(patient.group);
 
+  // Médico em pé ao lado direito do leito, voltado para o paciente
   const doctor = createHumanFigure({ isDoctor: true, scale: 1 });
-  doctor.group.position.set(1.05, 0, 0.25);
-  doctor.group.rotation.y = -Math.PI / 2.6;
+  doctor.group.position.set(1.15, 0, 0.15);
+  doctor.group.rotation.y = -Math.PI / 2.4;
   roomGroup.add(doctor.group);
 
+  // Acompanhante ao lado esquerdo
   let companion = null;
   if (caseData.patient.accompaniedBy) {
     companion = createHumanFigure({
-      shirtColor: caseData.patient.companionColor || '#94a3b8',
+      shirtColor: caseData.patient.companionColor || '#f472b6',
       scale: 0.96,
     });
-    companion.group.position.set(-1.1, 0, -0.2);
+    companion.group.position.set(-1.15, 0, -0.25);
     companion.group.rotation.y = Math.PI / 3;
     roomGroup.add(companion.group);
   }
