@@ -8,6 +8,7 @@ import { speechService } from './services/speechService.js';
 import { evaluateStation } from './services/evaluator.js';
 import { generatePatientReply } from './services/geminiService.js';
 import LoginScreen from './components/LoginScreen.jsx';
+import CaseSelectionScreen from './components/CaseSelectionScreen.jsx';
 import HeaderBar from './components/HeaderBar.jsx';
 import SceneViewport from './components/SceneViewport.jsx';
 import ClinicalPanel from './components/ClinicalPanel.jsx';
@@ -32,6 +33,7 @@ const createEmptySession = () => ({
 
 export default function App() {
   const [sessionRole, setSessionRole] = useState(null); // null | 'student' | 'professor'
+  const [studentStep, setStudentStep] = useState('cases'); // 'cases' | 'simulation'
   const [professorUser, setProfessorUser] = useState(null);
 
   const [studentProfile, setStudentProfile] = useState(() => {
@@ -73,7 +75,6 @@ export default function App() {
   const [evaluation, setEvaluation] = useState(null);
   const [savingCase, setSavingCase] = useState(false);
 
-  // Escuta os casos do Firestore em tempo real
   useEffect(() => {
     const unsubscribe = subscribeToCases((loadedCases) => {
       setCases(loadedCases);
@@ -81,7 +82,6 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Garante que selectedCaseId aponte para um caso válido quando a lista mudar
   useEffect(() => {
     if (cases.length > 0 && !cases.some((c) => c.id === selectedCaseId)) {
       setSelectedCaseId(cases[0].id);
@@ -92,6 +92,7 @@ export default function App() {
     lang: 'pt-BR',
     disabled:
       sessionRole !== 'student' ||
+      studentStep !== 'simulation' ||
       !stationStarted ||
       isSpeaking ||
       Boolean(evaluation),
@@ -128,7 +129,14 @@ export default function App() {
   }, [activeCase]);
 
   useEffect(() => {
-    if (sessionRole !== 'student' || !stationStarted || evaluation) return;
+    if (
+      sessionRole !== 'student' ||
+      studentStep !== 'simulation' ||
+      !stationStarted ||
+      evaluation
+    ) {
+      return;
+    }
     if (timeLeft <= 0) {
       handleFinishStation();
       return;
@@ -139,7 +147,7 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [sessionRole, stationStarted, timeLeft, evaluation]);
+  }, [sessionRole, studentStep, stationStarted, timeLeft, evaluation]);
 
   const handleEnterStudent = (profile) => {
     setStudentProfile(profile);
@@ -147,7 +155,22 @@ export default function App() {
       localStorage.setItem('osce_student_profile', JSON.stringify(profile));
     }
     setProfessorUser(null);
+    setStudentStep('cases');
     setSessionRole('student');
+  };
+
+  const handleSelectCaseFromList = (caseId) => {
+    setSelectedCaseId(caseId);
+    setEvaluation(null);
+    setStationStarted(false);
+    setStudentStep('simulation');
+  };
+
+  const handleBackToCases = () => {
+    if (stationStarted) return;
+    speechService.stop();
+    setEvaluation(null);
+    setStudentStep('cases');
   };
 
   const handleEnterProfessor = (user) => {
@@ -159,6 +182,7 @@ export default function App() {
     speechService.stop();
     setStationStarted(false);
     setEvaluation(null);
+    setStudentStep('cases');
     if (sessionRole === 'professor' && auth) {
       try {
         await signOut(auth);
@@ -223,23 +247,6 @@ export default function App() {
       actions: { ...prev.actions, [actionKey]: true },
     }));
     setMessages((prev) => [...prev, { sender: 'doctor', text: personalizedText }]);
-  };
-
-  const handleAskTopic = (topic) => {
-    setSessionState((prev) => ({
-      ...prev,
-      askedTopics: prev.askedTopics.includes(topic.id)
-        ? prev.askedTopics
-        : [...prev.askedTopics, topic.id],
-    }));
-
-    setMessages((prev) => [
-      ...prev,
-      { sender: 'doctor', text: topic.label },
-      { sender: 'patient', text: topic.response },
-    ]);
-
-    speechService.speak(topic.response, activeCase);
   };
 
   const handleSendFreeQuestion = async (text) => {
@@ -337,7 +344,6 @@ export default function App() {
     }
   };
 
-  // Tela inicial de entrada (Estudante ou Professor via Google)
   if (!sessionRole) {
     return (
       <LoginScreen
@@ -348,7 +354,6 @@ export default function App() {
     );
   }
 
-  // Área exclusiva do Professor para criar e gerenciar casos no Firestore
   if (sessionRole === 'professor') {
     return (
       <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
@@ -384,7 +389,17 @@ export default function App() {
     );
   }
 
-  // Fluxo do Estudante
+  if (studentStep === 'cases') {
+    return (
+      <CaseSelectionScreen
+        cases={cases}
+        studentProfile={studentProfile}
+        onSelectCase={handleSelectCaseFromList}
+        onBackToLogin={handleLogout}
+      />
+    );
+  }
+
   const sceneCaseData = {
     ...activeCase,
     doctorGender: studentProfile.avatarGender,
@@ -393,14 +408,12 @@ export default function App() {
   return (
     <div className="min-h-dvh lg:h-dvh w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden">
       <HeaderBar
-        cases={cases}
-        selectedCaseId={selectedCaseId}
-        onSelectCase={setSelectedCaseId}
         timeLeft={timeLeft}
         stationStarted={stationStarted}
         voiceEnabled={voiceEnabled}
         onToggleVoice={handleToggleVoice}
         studentProfile={studentProfile}
+        onBackToCases={handleBackToCases}
         onLogout={handleLogout}
       />
 
@@ -446,7 +459,6 @@ export default function App() {
             messages={messages}
             sessionState={sessionState}
             onBasicAction={handleBasicAction}
-            onAskTopic={handleAskTopic}
             onSendFreeQuestion={handleSendFreeQuestion}
             onDoPhysicalExam={handleDoPhysicalExam}
             onDoLabExam={handleDoLabExam}

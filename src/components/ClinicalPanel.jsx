@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
   ClipboardCheck,
   FileSearch,
   HandMetal,
@@ -23,7 +22,6 @@ export default function ClinicalPanel({
   messages,
   sessionState,
   onBasicAction,
-  onAskTopic,
   onSendFreeQuestion,
   onDoPhysicalExam,
   onDoLabExam,
@@ -162,60 +160,29 @@ export default function ClinicalPanel({
       {/* Conteúdo das Abas */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {activeTab === 'anamnese' && (
-          <>
-            {/* Histórico de Conversa */}
-            <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
-              {messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`p-2.5 rounded-lg text-xs leading-relaxed ${
-                    msg.sender === 'doctor'
-                      ? 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-100 ml-6'
-                      : msg.sender === 'system'
-                      ? 'bg-slate-800/80 border border-slate-700 text-slate-300'
-                      : 'bg-slate-800 border border-slate-700 text-slate-100 mr-6'
-                  }`}
-                >
-                  <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70 mb-0.5">
-                    {msg.sender === 'doctor'
-                      ? 'Você'
-                      : msg.sender === 'system'
-                      ? 'Registro'
-                      : caseData.patient.accompaniedBy || caseData.patient.name}
-                  </span>
-                  {msg.text}
-                </div>
-              ))}
-            </div>
-
-            {/* Perguntas Direcionadas (sem destacar acerto durante a prova) */}
-            <div className="pt-2 border-t border-slate-800">
-              <p className="text-[11px] font-semibold text-slate-400 mb-2">
-                Perguntas de Anamnese:
-              </p>
-              <div className="space-y-1.5">
-                {caseData.anamneseTopics.map((topic) => {
-                  const asked = sessionState.askedTopics.includes(topic.id);
-                  return (
-                    <button
-                      key={topic.id}
-                      type="button"
-                      disabled={!stationStarted || asked}
-                      onClick={() => onAskTopic(topic)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs border flex items-center justify-between transition cursor-pointer ${
-                        asked
-                          ? 'bg-slate-800/50 border-slate-700/60 text-slate-400'
-                          : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200 disabled:opacity-40'
-                      }`}
-                    >
-                      <span>{topic.label}</span>
-                      {asked && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />}
-                    </button>
-                  );
-                })}
+          <div className="space-y-2.5 pr-1">
+            {messages.map((msg, idx) => (
+              <div
+                key={idx}
+                className={`p-2.5 rounded-lg text-xs leading-relaxed ${
+                  msg.sender === 'doctor'
+                    ? 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-100 ml-6'
+                    : msg.sender === 'system'
+                    ? 'bg-slate-800/80 border border-slate-700 text-slate-300'
+                    : 'bg-slate-800 border border-slate-700 text-slate-100 mr-6'
+                }`}
+              >
+                <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70 mb-0.5">
+                  {msg.sender === 'doctor'
+                    ? 'Você'
+                    : msg.sender === 'system'
+                    ? 'Registro'
+                    : caseData.patient.accompaniedBy || caseData.patient.name}
+                </span>
+                {msg.text}
               </div>
-            </div>
-          </>
+            ))}
+          </div>
         )}
 
         {activeTab === 'exame' && (

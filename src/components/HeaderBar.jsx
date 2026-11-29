@@ -1,15 +1,13 @@
 import React from 'react';
-import { Clock, LogOut, Stethoscope, Volume2, VolumeX } from 'lucide-react';
+import { Clock, Layers, LogOut, Stethoscope, Volume2, VolumeX } from 'lucide-react';
 
 export default function HeaderBar({
-  cases,
-  selectedCaseId,
-  onSelectCase,
   timeLeft,
   stationStarted,
   voiceEnabled,
   onToggleVoice,
   studentProfile,
+  onBackToCases,
   onLogout,
 }) {
   const minutes = String(Math.floor(timeLeft / 60)).padStart(2, '0');
@@ -37,25 +35,20 @@ export default function HeaderBar({
         </div>
       </div>
 
-      {/* Seletor de Estação */}
-      <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-md flex items-center gap-2 min-w-0">
-        <select
-          value={selectedCaseId}
-          onChange={(e) => onSelectCase(e.target.value)}
-          disabled={stationStarted}
-          aria-label="Selecionar caso clínico"
-          className="w-full min-w-0 truncate bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 sm:py-2 focus:outline-none focus:border-cyan-500 disabled:opacity-60"
-        >
-          {cases.map((c) => (
-            <option key={c.id} value={c.id}>
-              [{c.specialty}] {c.title} ({c.scenario === 'enfermaria' ? 'Enfermaria' : 'Consultório'})
-            </option>
-          ))}
-        </select>
-      </div>
-
       {/* Controles Direitos */}
-      <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Voltar para seleção de casos */}
+        <button
+          type="button"
+          onClick={onBackToCases}
+          disabled={stationStarted}
+          title="Escolher outro caso clínico"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+        >
+          <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span className="hidden sm:inline">Casos</span>
+        </button>
+
         {/* Cronômetro */}
         <div
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-mono-code text-xs sm:text-sm font-semibold ${
@@ -85,12 +78,12 @@ export default function HeaderBar({
           <span className="hidden sm:inline">{voiceEnabled ? 'Voz ON' : 'Voz OFF'}</span>
         </button>
 
-        {/* Sair / Voltar à Tela Inicial */}
+        {/* Sair / Voltar ao Login */}
         <button
           type="button"
           onClick={onLogout}
           disabled={stationStarted}
-          title="Voltar para a tela inicial"
+          title="Sair para a tela de login"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
         >
           <LogOut className="w-4 h-4 text-slate-300 shrink-0" />
