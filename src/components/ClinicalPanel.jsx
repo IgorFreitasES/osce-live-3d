@@ -43,7 +43,7 @@ export default function ClinicalPanel({
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
-      {/* Barra de Ações Básicas + Chavinha Fixa Escrever / Microfone */}
+      {/* Barra de Ações Básicas + Chavinha Escrever / Microfone */}
       <div className="p-2.5 sm:p-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
@@ -58,7 +58,7 @@ export default function ClinicalPanel({
             }
             className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               sessionState.actions.presented
-                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                ? 'bg-slate-800 border-cyan-500/40 text-cyan-200'
                 : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
             }`}
           >
@@ -74,7 +74,7 @@ export default function ClinicalPanel({
             }
             className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               sessionState.actions.washedHands
-                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                ? 'bg-slate-800 border-cyan-500/40 text-cyan-200'
                 : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
             }`}
           >
@@ -172,15 +172,15 @@ export default function ClinicalPanel({
                     msg.sender === 'doctor'
                       ? 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-100 ml-6'
                       : msg.sender === 'system'
-                      ? 'bg-slate-800/80 border border-slate-700 text-slate-300 italic'
+                      ? 'bg-slate-800/80 border border-slate-700 text-slate-300'
                       : 'bg-slate-800 border border-slate-700 text-slate-100 mr-6'
                   }`}
                 >
                   <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70 mb-0.5">
                     {msg.sender === 'doctor'
-                      ? 'Você (Médico)'
+                      ? 'Você'
                       : msg.sender === 'system'
-                      ? 'Avaliador / Sistema'
+                      ? 'Registro'
                       : caseData.patient.accompaniedBy || caseData.patient.name}
                   </span>
                   {msg.text}
@@ -188,10 +188,10 @@ export default function ClinicalPanel({
               ))}
             </div>
 
-            {/* Perguntas Direcionadas */}
+            {/* Perguntas Direcionadas (sem destacar acerto durante a prova) */}
             <div className="pt-2 border-t border-slate-800">
               <p className="text-[11px] font-semibold text-slate-400 mb-2">
-                Perguntas Rápidas da Anamnese:
+                Perguntas de Anamnese:
               </p>
               <div className="space-y-1.5">
                 {caseData.anamneseTopics.map((topic) => {
@@ -204,12 +204,12 @@ export default function ClinicalPanel({
                       onClick={() => onAskTopic(topic)}
                       className={`w-full text-left px-3 py-2 rounded-lg text-xs border flex items-center justify-between transition cursor-pointer ${
                         asked
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          ? 'bg-slate-800/50 border-slate-700/60 text-slate-400'
                           : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200 disabled:opacity-40'
                       }`}
                     >
                       <span>{topic.label}</span>
-                      {asked && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />}
+                      {asked && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />}
                     </button>
                   );
                 })}
@@ -222,7 +222,7 @@ export default function ClinicalPanel({
           <div className="space-y-4">
             <div>
               <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
-                Exame Físico Direcionado
+                Exame Físico
               </h3>
               <div className="space-y-2">
                 {caseData.physicalExams.map((exam) => {
@@ -240,11 +240,11 @@ export default function ClinicalPanel({
                           onClick={() => onDoPhysicalExam(exam)}
                           className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
-                          {done ? 'Realizado' : `Examinar (-${exam.timeCost}s)`}
+                          {done ? 'Realizado' : 'Examinar'}
                         </button>
                       </div>
                       {done && (
-                        <p className="text-xs text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 p-2 rounded">
+                        <p className="text-xs text-slate-200 bg-slate-900/80 border border-slate-700 p-2 rounded">
                           {exam.result}
                         </p>
                       )}
@@ -256,8 +256,8 @@ export default function ClinicalPanel({
 
             <div>
               <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                <FileSearch className="w-3.5 h-3.5 text-amber-400" />
-                Exames Complementares (Avalie necessidade!)
+                <FileSearch className="w-3.5 h-3.5 text-slate-400" />
+                Exames Complementares
               </h3>
               <div className="space-y-2">
                 {caseData.labExams.map((lab) => {
@@ -273,13 +273,13 @@ export default function ClinicalPanel({
                           type="button"
                           disabled={!stationStarted || done}
                           onClick={() => onDoLabExam(lab)}
-                          className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
+                          className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
-                          {done ? 'Solicitado' : `Solicitar (-${lab.timeCost}s)`}
+                          {done ? 'Solicitado' : 'Solicitar'}
                         </button>
                       </div>
                       {done && (
-                        <p className="text-xs text-amber-200 bg-amber-950/40 border border-amber-500/30 p-2 rounded">
+                        <p className="text-xs text-slate-200 bg-slate-900/80 border border-slate-700 p-2 rounded">
                           {lab.result}
                         </p>
                       )}
@@ -295,7 +295,7 @@ export default function ClinicalPanel({
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                1. Hipótese Diagnóstica Principal
+                1. Hipótese Diagnóstica
               </label>
               <div className="space-y-1.5">
                 {caseData.diagnosisOptions.map((diag) => (
@@ -323,7 +323,7 @@ export default function ClinicalPanel({
 
             <div>
               <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                2. Conduta e Manejo Clínico (Marque todas aplicáveis)
+                2. Conduta e Manejo Clínico
               </label>
               <div className="space-y-1.5">
                 {caseData.managementOptions.map((opt) => {
@@ -333,7 +333,7 @@ export default function ClinicalPanel({
                       key={opt.id}
                       className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
                         checked
-                          ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-100'
+                          ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-100'
                           : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:bg-slate-800'
                       }`}
                     >
@@ -342,7 +342,7 @@ export default function ClinicalPanel({
                         disabled={!stationStarted}
                         checked={checked}
                         onChange={() => onToggleManagement(opt.id)}
-                        className="mt-0.5 accent-emerald-400"
+                        className="mt-0.5 accent-cyan-400"
                       />
                       <span>{opt.label}</span>
                     </label>
@@ -355,9 +355,9 @@ export default function ClinicalPanel({
               type="button"
               disabled={!stationStarted}
               onClick={onFinishStation}
-              className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-emerald-950/50 transition cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-xs font-bold uppercase tracking-wider text-white transition cursor-pointer"
             >
-              Encerrar Estação e Gerar Nota (30 pts)
+              Encerrar Estação
             </button>
           </div>
         )}
@@ -375,7 +375,7 @@ export default function ClinicalPanel({
                 disabled={!stationStarted}
                 placeholder={
                   stationStarted
-                    ? 'Pergunte livremente (ex: teve febre? tem sangue nas fezes?)'
+                    ? 'Digite sua pergunta...'
                     : 'Inicie a estação para conversar...'
                 }
                 className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
@@ -394,20 +394,20 @@ export default function ClinicalPanel({
                 {mic?.error ? (
                   <span className="text-rose-400 block truncate">{mic.error}</span>
                 ) : isSpeaking ? (
-                  <span className="text-amber-300 block truncate">Paciente falando...</span>
+                  <span className="text-slate-300 block truncate">Falando...</span>
                 ) : mic?.isListening ? (
                   <span className="text-cyan-300 block truncate">
                     {mic?.interimTranscript
                       ? `Ouvindo: "${mic.interimTranscript}"`
-                      : 'Ouvindo sua pergunta ao vivo...'}
+                      : 'Ouvindo...'}
                   </span>
                 ) : mic?.isSupported ? (
                   <span className="text-slate-300 block truncate">
-                    Modo Microfone ativo — toque para falar
+                    Microfone pronto
                   </span>
                 ) : (
                   <span className="text-slate-400 block truncate">
-                    Voz não suportada aqui; toque em Escrever
+                    Voz indisponível neste navegador; use Escrever
                   </span>
                 )}
               </div>

@@ -65,7 +65,6 @@ export default function App() {
     }
   };
 
-  // Sincroniza estado visual quando o sintetizador de voz fala
   useEffect(() => {
     speechService.onStateChange = (speaking) => setIsSpeaking(speaking);
     return () => {
@@ -73,7 +72,6 @@ export default function App() {
     };
   }, []);
 
-  // Atualiza tempo quando troca de caso
   useEffect(() => {
     setTimeLeft(activeCase.durationSeconds);
     setStationStarted(false);
@@ -83,7 +81,6 @@ export default function App() {
     speechService.stop();
   }, [activeCase]);
 
-  // Cronômetro regressivo
   useEffect(() => {
     if (!stationStarted || evaluation) return;
     if (timeLeft <= 0) {
@@ -126,9 +123,9 @@ export default function App() {
     setMessages([
       {
         sender: 'system',
-        text: `Estação iniciada (${activeCase.specialty}). Você tem ${Math.floor(
+        text: `Estação iniciada — ${activeCase.specialty} (${Math.floor(
           activeCase.durationSeconds / 60
-        )} minutos para conduzir anamnese, exame físico, diagnóstico e manejo.`,
+        )} min).`,
       },
       introMsg,
     ]);
@@ -169,7 +166,7 @@ export default function App() {
 
     const localFallback = matchedTopic
       ? matchedTopic.response
-      : 'Não saberia dizer com certeza sobre isso, doutor, mas o que mais preocupa mesmo é o quadro que te contei.';
+      : 'Não saberia dizer com certeza sobre isso.';
 
     if (matchedTopic) {
       setSessionState((prev) => ({
@@ -195,26 +192,24 @@ export default function App() {
   };
 
   const handleDoPhysicalExam = (exam) => {
-    setTimeLeft((prev) => Math.max(0, prev - exam.timeCost));
     setSessionState((prev) => ({
       ...prev,
       doneExams: [...prev.doneExams, exam.id],
     }));
     setMessages((prev) => [
       ...prev,
-      { sender: 'system', text: `Exame físico realizado: ${exam.label} → ${exam.result}` },
+      { sender: 'system', text: `Exame físico: ${exam.label} → ${exam.result}` },
     ]);
   };
 
   const handleDoLabExam = (lab) => {
-    setTimeLeft((prev) => Math.max(0, prev - lab.timeCost));
     setSessionState((prev) => ({
       ...prev,
       doneLabs: [...prev.doneLabs, lab.id],
     }));
     setMessages((prev) => [
       ...prev,
-      { sender: 'system', text: `Exame solicitado: ${lab.label} → ${lab.result}` },
+      { sender: 'system', text: `Exame complementar: ${lab.label} → ${lab.result}` },
     ]);
   };
 
@@ -272,7 +267,6 @@ export default function App() {
         />
       ) : (
         <main className="flex-1 min-h-0 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Coluna Esquerda: Cenário 3D */}
           <div className="lg:col-span-7 h-60 sm:h-72 lg:h-full relative shrink-0">
             <SceneViewport
               caseData={activeCase}
@@ -283,15 +277,13 @@ export default function App() {
             {!stationStarted && !evaluation && (
               <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 text-center">
                 <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-2.5">
-                  {activeCase.specialty} • 30 Pontos
+                  {activeCase.specialty}
                 </span>
                 <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white max-w-md">
                   {activeCase.title}
                 </h2>
-                <p className="text-xs text-slate-300 max-w-md mt-2 leading-relaxed">
-                  Paciente: <strong>{activeCase.patient.name}</strong>. Ao iniciar, o paciente
-                  entrará no ambiente e você terá {Math.floor(activeCase.durationSeconds / 60)}{' '}
-                  minutos para concluir a estação.
+                <p className="text-xs text-slate-300 max-w-md mt-2">
+                  Paciente: <strong>{activeCase.patient.name}</strong>
                 </p>
                 <button
                   type="button"
@@ -299,13 +291,12 @@ export default function App() {
                   className="mt-4 sm:mt-5 flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-cyan-950/60 transition cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Iniciar Estação OSCE Live!
+                  Iniciar Estação
                 </button>
               </div>
             )}
           </div>
 
-          {/* Coluna Direita: Painel Clínico */}
           <div className="lg:col-span-5 min-h-0 flex-1 lg:h-full flex flex-col">
             <ClinicalPanel
               caseData={activeCase}
