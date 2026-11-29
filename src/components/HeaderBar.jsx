@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Clock, PlusCircle, Stethoscope, Volume2, VolumeX } from 'lucide-react';
+import { Clock, LogOut, Stethoscope, Volume2, VolumeX } from 'lucide-react';
 
 export default function HeaderBar({
   cases,
@@ -9,17 +9,21 @@ export default function HeaderBar({
   stationStarted,
   voiceEnabled,
   onToggleVoice,
-  viewMode,
-  onToggleViewMode,
+  studentProfile,
+  onLogout,
 }) {
   const minutes = String(Math.floor(timeLeft / 60)).padStart(2, '0');
   const seconds = String(timeLeft % 60).padStart(2, '0');
   const isCritical = stationStarted && timeLeft <= 60;
 
+  const doctorLabel = studentProfile?.name
+    ? `${studentProfile.titleStyle || 'Dr.'} ${studentProfile.name}`
+    : 'Estudante';
+
   return (
     <header className="min-h-16 px-3 sm:px-4 lg:px-6 py-2 border-b border-slate-800 bg-slate-950/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
-      {/* Logo */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Logo + Perfil do Estudante */}
+      <div className="flex items-center gap-2.5 shrink-0">
         <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
           <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
         </div>
@@ -27,13 +31,13 @@ export default function HeaderBar({
           <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-none">
             OSCE <span className="text-cyan-400">Live!</span> 3D
           </h1>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">
-            Simulador Clínico • Padrão 30 pts
+          <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate max-w-44 sm:max-w-60">
+            {doctorLabel}
           </p>
         </div>
       </div>
 
-      {/* Seletor de Estação (visível em todas as orientações, sem estourar) */}
+      {/* Seletor de Estação */}
       <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-md flex items-center gap-2 min-w-0">
         <select
           value={selectedCaseId}
@@ -81,23 +85,16 @@ export default function HeaderBar({
           <span className="hidden sm:inline">{voiceEnabled ? 'Voz ON' : 'Voz OFF'}</span>
         </button>
 
-        {/* Alternar Aluno / Professor */}
+        {/* Sair / Voltar à Tela Inicial */}
         <button
           type="button"
-          onClick={onToggleViewMode}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
+          onClick={onLogout}
+          disabled={stationStarted}
+          title="Voltar para a tela inicial"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
         >
-          {viewMode === 'student' ? (
-            <>
-              <PlusCircle className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="hidden xs:inline sm:inline">Criar Caso</span>
-            </>
-          ) : (
-            <>
-              <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="hidden xs:inline sm:inline">Voltar</span>
-            </>
-          )}
+          <LogOut className="w-4 h-4 text-slate-300 shrink-0" />
+          <span className="hidden sm:inline">Sair</span>
         </button>
       </div>
     </header>

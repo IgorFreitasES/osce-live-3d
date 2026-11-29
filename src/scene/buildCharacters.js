@@ -10,6 +10,7 @@ export function createHumanFigure({
   skinColor = '#f1c27d',
   hairColor = '#1f2937',
   isDoctor = false,
+  avatarGender = 'male',
   scale = 1,
 }) {
   const group = new THREE.Group();
@@ -37,7 +38,7 @@ export function createHumanFigure({
   torso.position.set(0, 1.0, 0);
   torso.castShadow = true;
 
-  // Detalhe de gola/faixa se for médico
+  // Detalhe de jaleco e estetoscópio se for médico
   if (isDoctor) {
     const lapelMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.6 });
     const leftLapel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.02), lapelMat);
@@ -46,8 +47,15 @@ export function createHumanFigure({
     rightLapel.position.set(0.08, 1.05, 0.125);
     group.add(leftLapel, rightLapel);
 
-    const stethMat = new THREE.MeshStandardMaterial({ color: '#0284c7', metalness: 0.35, roughness: 0.35 });
-    const steth = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 8, 20, Math.PI), stethMat);
+    const stethMat = new THREE.MeshStandardMaterial({
+      color: '#0284c7',
+      metalness: 0.35,
+      roughness: 0.35,
+    });
+    const steth = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.02, 8, 20, Math.PI),
+      stethMat
+    );
     steth.position.set(0, 1.26, 0.13);
     steth.rotation.x = Math.PI;
     group.add(steth);
@@ -73,6 +81,21 @@ export function createHumanFigure({
   const hair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.34), hairMat);
   hair.position.set(0, 0.16, -0.01);
   headGroup.add(hair);
+
+  // Detalhe de cabelo comprido quando avatarGender for 'female'
+  if (avatarGender === 'female') {
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.1), hairMat);
+    backHair.position.set(0, 0.02, -0.14);
+    backHair.castShadow = true;
+
+    const leftSideHair = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.16), hairMat);
+    leftSideHair.position.set(-0.16, 0.04, -0.04);
+
+    const rightSideHair = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.16), hairMat);
+    rightSideHair.position.set(0.16, 0.04, -0.04);
+
+    headGroup.add(backHair, leftSideHair, rightSideHair);
+  }
 
   // Olhos
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#0f172a' });

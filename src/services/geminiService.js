@@ -15,7 +15,7 @@ function buildDirectEndpoint(model) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 }
 
-export function buildPatientSystemPrompt(caseData) {
+export function buildPatientSystemPrompt(caseData, studentProfile) {
   const topicsSummary = (caseData.anamneseTopics || [])
     .map((t) => `- ${t.label}: ${t.response}`)
     .join('\n');
@@ -24,15 +24,25 @@ export function buildPatientSystemPrompt(caseData) {
     ? `PA: ${caseData.vitals.pa}, FC: ${caseData.vitals.fc}, FR: ${caseData.vitals.fr}, Temp: ${caseData.vitals.temp}, SpO2: ${caseData.vitals.spo2}. Achados: ${caseData.vitals.hydration}`
     : 'Sinais vitais só devem ser revelados quando o médico realizar o exame físico.';
 
+  const doctorGreeting = studentProfile?.name
+    ? `${studentProfile.titleStyle || 'Dr.'} ${studentProfile.name}`
+    : studentProfile?.titleStyle || 'Doutor(a)';
+
+  const addressRule =
+    studentProfile?.titleStyle === 'Dra.'
+      ? `O médico que está atendendo você é uma mulher e deve ser chamado(a) de "${doctorGreeting}" (tratamento feminino, ex.: "Doutora", "senhora").`
+      : `O médico que está atendendo você deve ser chamado de "${doctorGreeting}" (tratamento adequado ao perfil informado).`;
+
   return [
     `Você está interpretando ${caseData.patient.accompaniedBy || caseData.patient.name} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
     `Caso clínico: ${caseData.title}.`,
     `Queixa principal inicial: "${caseData.patient.chiefComplaint}".`,
+    addressRule,
     `Fatos clínicos oficiais deste caso:\n${topicsSummary}`,
     `Dados objetivos de exame/sinais vitais: ${vitalsSummary}`,
     'Regras de atuação:',
     '1. Responda sempre em português do Brasil, de forma natural, humana e direta (1 a 3 frases curtas, adequadas para falar em voz alta).',
-    '2. Nunca diga o nome do diagnóstico nem termos médicos difíceis como se fosse o médico; fale como paciente ou acompanhante leigo.',
+    '2. Nunca diga o nome do diagnóstico, nem sugira exames ou tratamentos/condutas; fale como paciente ou acompanhante leigo.',
     '3. Nunca contradiga os fatos clínicos oficiais deste caso. Se perguntarem algo fora do caso, diga com naturalidade que não sabe ou que não observou isso.',
     '4. Se o aluno perguntar algo que corresponda a um dos tópicos oficiais acima, incorpore essa informação com naturalidade.',
   ].join('\n\n');
@@ -44,6 +54,7 @@ export async function generatePatientReply({
   messages,
   userQuestion,
   fallbackReply,
+  studentProfile,
 }) {
   const historyContents = (messages || [])
     .filter((m) => m.sender === 'doctor' || m.sender === 'patient')
@@ -60,7 +71,7 @@ export async function generatePatientReply({
 
   const requestBody = {
     system_instruction: {
-      parts: [{ text: buildPatientSystemPrompt(caseData) }],
+      parts: [{ text: buildPatientSystemPrompt(caseData, studentProfile) }],
     },
     contents: historyContents,
     generationConfig: {

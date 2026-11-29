@@ -1,15 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { Play } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { LogOut, Play } from 'lucide-react';
 import { INITIAL_CASES } from './data/initialCases.js';
+import { auth } from './services/firebaseClient.js';
+import { subscribeToCases, saveCaseToFirestore } from './services/casesService.js';
 import { speechService } from './services/speechService.js';
 import { evaluateStation } from './services/evaluator.js';
 import { generatePatientReply } from './services/geminiService.js';
+import LoginScreen from './components/LoginScreen.jsx';
 import HeaderBar from './components/HeaderBar.jsx';
 import SceneViewport from './components/SceneViewport.jsx';
 import ClinicalPanel from './components/ClinicalPanel.jsx';
 import EvaluationModal from './components/EvaluationModal.jsx';
 import CaseCreatorModal from './components/CaseCreatorModal.jsx';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition.js';
+
+const DEFAULT_STUDENT_PROFILE = {
+  name: '',
+  titleStyle: 'Dr.',
+  avatarGender: 'male',
+};
 
 const createEmptySession = () => ({
   actions: { presented: false, washedHands: false, politeTone: true },
@@ -21,9 +31,25 @@ const createEmptySession = () => ({
 });
 
 export default function App() {
+  const [sessionRole, setSessionRole] = useState(null); // null | 'student' | 'professor'
+  const [professorUser, setProfessorUser] = useState(null);
+
+  const [studentProfile, setStudentProfile] = useState(() => {
+    if (typeof window === 'undefined') return DEFAULT_STUDENT_PROFILE;
+    try {
+      const saved = JSON.parse(localStorage.getItem('osce_student_profile'));
+      return {
+        name: saved?.name || '',
+        titleStyle: saved?.titleStyle === 'Dra.' ? 'Dra.' : 'Dr.',
+        avatarGender: saved?.avatarGender === 'female' ? 'female' : 'male',
+      };
+    } catch {
+      return DEFAULT_STUDENT_PROFILE;
+    }
+  });
+
   const [cases, setCases] = useState(INITIAL_CASES);
   const [selectedCaseId, setSelectedCaseId] = useState(INITIAL_CASES[0].id);
-  const [viewMode, setViewMode] = useState('student'); // 'student' | 'creator'
 
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0];
 
@@ -45,10 +71,30 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [sessionState, setSessionState] = useState(createEmptySession());
   const [evaluation, setEvaluation] = useState(null);
+  const [savingCase, setSavingCase] = useState(false);
+
+  // Escuta os casos do Firestore em tempo real
+  useEffect(() => {
+    const unsubscribe = subscribeToCases((loadedCases) => {
+      setCases(loadedCases);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Garante que selectedCaseId aponte para um caso válido quando a lista mudar
+  useEffect(() => {
+    if (cases.length > 0 && !cases.some((c) => c.id === selectedCaseId)) {
+      setSelectedCaseId(cases[0].id);
+    }
+  }, [cases, selectedCaseId]);
 
   const mic = useSpeechRecognition({
     lang: 'pt-BR',
-    disabled: !stationStarted || isSpeaking || Boolean(evaluation),
+    disabled:
+      sessionRole !== 'student' ||
+      !stationStarted ||
+      isSpeaking ||
+      Boolean(evaluation),
     onTranscript: (spokenText) => {
       handleSendFreeQuestion(spokenText);
     },
@@ -82,7 +128,7 @@ export default function App() {
   }, [activeCase]);
 
   useEffect(() => {
-    if (!stationStarted || evaluation) return;
+    if (sessionRole !== 'student' || !stationStarted || evaluation) return;
     if (timeLeft <= 0) {
       handleFinishStation();
       return;
@@ -93,7 +139,36 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [stationStarted, timeLeft, evaluation]);
+  }, [sessionRole, stationStarted, timeLeft, evaluation]);
+
+  const handleEnterStudent = (profile) => {
+    setStudentProfile(profile);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('osce_student_profile', JSON.stringify(profile));
+    }
+    setProfessorUser(null);
+    setSessionRole('student');
+  };
+
+  const handleEnterProfessor = (user) => {
+    setProfessorUser(user);
+    setSessionRole('professor');
+  };
+
+  const handleLogout = async () => {
+    speechService.stop();
+    setStationStarted(false);
+    setEvaluation(null);
+    if (sessionRole === 'professor' && auth) {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.warn('[Logout Professor]', err);
+      }
+    }
+    setProfessorUser(null);
+    setSessionRole(null);
+  };
 
   const handleSaveApiKey = (value) => {
     const clean = value.trim();
@@ -134,11 +209,20 @@ export default function App() {
   };
 
   const handleBasicAction = (actionKey, logText) => {
+    const doctorPrefix = studentProfile?.name
+      ? `${studentProfile.titleStyle} ${studentProfile.name}`
+      : studentProfile?.titleStyle || 'Médico(a)';
+
+    const personalizedText =
+      actionKey === 'presented'
+        ? `Olá, eu sou ${doctorPrefix}, responsável pelo atendimento hoje.`
+        : logText;
+
     setSessionState((prev) => ({
       ...prev,
       actions: { ...prev.actions, [actionKey]: true },
     }));
-    setMessages((prev) => [...prev, { sender: 'doctor', text: logText }]);
+    setMessages((prev) => [...prev, { sender: 'doctor', text: personalizedText }]);
   };
 
   const handleAskTopic = (topic) => {
@@ -185,6 +269,7 @@ export default function App() {
       messages,
       userQuestion: text,
       fallbackReply: localFallback,
+      studentProfile,
     });
 
     setMessages((prev) => [...prev, { sender: 'patient', text: reply }]);
@@ -236,10 +321,73 @@ export default function App() {
     setEvaluation(result);
   };
 
-  const handleSaveNewCase = (newCase) => {
-    setCases((prev) => [...prev, newCase]);
-    setSelectedCaseId(newCase.id);
-    setViewMode('student');
+  const handleSaveNewCase = async (newCase) => {
+    try {
+      setSavingCase(true);
+      const savedCase = await saveCaseToFirestore(newCase, professorUser?.email || '');
+      setCases((prev) => {
+        const exists = prev.some((c) => c.id === savedCase.id);
+        return exists
+          ? prev.map((c) => (c.id === savedCase.id ? savedCase : c))
+          : [...prev, savedCase];
+      });
+      setSelectedCaseId(savedCase.id);
+    } finally {
+      setSavingCase(false);
+    }
+  };
+
+  // Tela inicial de entrada (Estudante ou Professor via Google)
+  if (!sessionRole) {
+    return (
+      <LoginScreen
+        initialStudentProfile={studentProfile}
+        onEnterStudent={handleEnterStudent}
+        onEnterProfessor={handleEnterProfessor}
+      />
+    );
+  }
+
+  // Área exclusiva do Professor para criar e gerenciar casos no Firestore
+  if (sessionRole === 'professor') {
+    return (
+      <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
+        <header className="min-h-16 px-4 lg:px-6 py-2.5 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-sm sm:text-base font-bold text-white">
+              Painel do Professor — Gestão de Casos OSCE
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              {professorUser?.email || 'Docente autenticado'} • {cases.length} caso(s) disponível(is)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sair</span>
+          </button>
+        </header>
+
+        <main className="flex-1 min-h-0 p-3 lg:p-4">
+          <CaseCreatorModal
+            apiKey={apiKey}
+            onSaveApiKey={handleSaveApiKey}
+            onSaveCase={handleSaveNewCase}
+            onCancel={handleLogout}
+            saving={savingCase}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  // Fluxo do Estudante
+  const sceneCaseData = {
+    ...activeCase,
+    doctorGender: studentProfile.avatarGender,
   };
 
   return (
@@ -252,73 +400,62 @@ export default function App() {
         stationStarted={stationStarted}
         voiceEnabled={voiceEnabled}
         onToggleVoice={handleToggleVoice}
-        viewMode={viewMode}
-        onToggleViewMode={() =>
-          setViewMode((prev) => (prev === 'student' ? 'creator' : 'student'))
-        }
+        studentProfile={studentProfile}
+        onLogout={handleLogout}
       />
 
-      {viewMode === 'creator' ? (
-        <CaseCreatorModal
-          apiKey={apiKey}
-          onSaveApiKey={handleSaveApiKey}
-          onSaveCase={handleSaveNewCase}
-          onCancel={() => setViewMode('student')}
-        />
-      ) : (
-        <main className="flex-1 min-h-0 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 h-60 sm:h-72 lg:h-full relative shrink-0">
-            <SceneViewport
-              caseData={activeCase}
-              isSpeaking={isSpeaking}
-              stationStarted={stationStarted}
-            />
+      <main className="flex-1 min-h-0 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 h-60 sm:h-72 lg:h-full relative shrink-0">
+          <SceneViewport
+            caseData={sceneCaseData}
+            isSpeaking={isSpeaking}
+            stationStarted={stationStarted}
+          />
 
-            {!stationStarted && !evaluation && (
-              <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 text-center">
-                <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-2.5">
-                  {activeCase.specialty}
-                </span>
-                <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white max-w-md">
-                  {activeCase.title}
-                </h2>
-                <p className="text-xs text-slate-300 max-w-md mt-2">
-                  Paciente: <strong>{activeCase.patient.name}</strong>
-                </p>
-                <button
-                  type="button"
-                  onClick={handleStartStation}
-                  className="mt-4 sm:mt-5 flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-cyan-950/60 transition cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  Iniciar Estação
-                </button>
-              </div>
-            )}
-          </div>
+          {!stationStarted && !evaluation && (
+            <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+              <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-2.5">
+                {activeCase.specialty}
+              </span>
+              <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white max-w-md">
+                {activeCase.title}
+              </h2>
+              <p className="text-xs text-slate-300 max-w-md mt-2">
+                Paciente: <strong>{activeCase.patient.name}</strong>
+              </p>
+              <button
+                type="button"
+                onClick={handleStartStation}
+                className="mt-4 sm:mt-5 flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-cyan-950/60 transition cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                Iniciar Estação
+              </button>
+            </div>
+          )}
+        </div>
 
-          <div className="lg:col-span-5 min-h-0 flex-1 lg:h-full flex flex-col">
-            <ClinicalPanel
-              caseData={activeCase}
-              stationStarted={stationStarted}
-              isSpeaking={isSpeaking}
-              mic={mic}
-              inputMode={inputMode}
-              onChangeInputMode={handleChangeInputMode}
-              messages={messages}
-              sessionState={sessionState}
-              onBasicAction={handleBasicAction}
-              onAskTopic={handleAskTopic}
-              onSendFreeQuestion={handleSendFreeQuestion}
-              onDoPhysicalExam={handleDoPhysicalExam}
-              onDoLabExam={handleDoLabExam}
-              onSelectDiagnosis={handleSelectDiagnosis}
-              onToggleManagement={handleToggleManagement}
-              onFinishStation={handleFinishStation}
-            />
-          </div>
-        </main>
-      )}
+        <div className="lg:col-span-5 min-h-0 flex-1 lg:h-full flex flex-col">
+          <ClinicalPanel
+            caseData={activeCase}
+            stationStarted={stationStarted}
+            isSpeaking={isSpeaking}
+            mic={mic}
+            inputMode={inputMode}
+            onChangeInputMode={handleChangeInputMode}
+            messages={messages}
+            sessionState={sessionState}
+            onBasicAction={handleBasicAction}
+            onAskTopic={handleAskTopic}
+            onSendFreeQuestion={handleSendFreeQuestion}
+            onDoPhysicalExam={handleDoPhysicalExam}
+            onDoLabExam={handleDoLabExam}
+            onSelectDiagnosis={handleSelectDiagnosis}
+            onToggleManagement={handleToggleManagement}
+            onFinishStation={handleFinishStation}
+          />
+        </div>
+      </main>
 
       <EvaluationModal
         evaluation={evaluation}
