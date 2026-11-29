@@ -5,6 +5,7 @@ import {
   FileSearch,
   HandMetal,
   HeartPulse,
+  Keyboard,
   MessageSquare,
   Mic,
   MicOff,
@@ -17,6 +18,8 @@ export default function ClinicalPanel({
   stationStarted,
   isSpeaking = false,
   mic,
+  inputMode = 'write',
+  onChangeInputMode,
   messages,
   sessionState,
   onBasicAction,
@@ -39,86 +42,125 @@ export default function ClinicalPanel({
   };
 
   return (
-    <div className="h-full flex flex-col bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
-      {/* Barra de Ações Básicas (Postura OSCE) */}
-      <div className="p-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Postura OSCE:
-        </span>
-        <div className="flex flex-wrap gap-1.5">
+    <div className="h-full min-h-0 flex flex-col bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+      {/* Barra de Ações Básicas + Chavinha Fixa Escrever / Microfone */}
+      <div className="p-2.5 sm:p-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+            Postura:
+          </span>
+
           <button
+            type="button"
             disabled={!stationStarted || sessionState.actions.presented}
             onClick={() =>
               onBasicAction('presented', 'Olá, eu sou o médico responsável pelo atendimento hoje.')
             }
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               sessionState.actions.presented
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            Apresentar-se
+            <span>Apresentar</span>
           </button>
 
           <button
+            type="button"
             disabled={!stationStarted || sessionState.actions.washedHands}
             onClick={() =>
               onBasicAction('washedHands', '*Higienizei as mãos com álcool 70% antes de examinar.*')
             }
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition ${
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               sessionState.actions.washedHands
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
             }`}
           >
             <HandMetal className="w-3.5 h-3.5" />
-            Lavar Mãos
+            <span>Mãos</span>
+          </button>
+        </div>
+
+        {/* Chavinha Estável: Escrever <-> Microfone */}
+        <div
+          role="group"
+          aria-label="Modo de entrada: Escrever ou Microfone"
+          className="flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeInputMode?.('write')}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              inputMode === 'write'
+                ? 'bg-cyan-600 text-white'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+            <span>Escrever</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeInputMode?.('mic')}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+              inputMode === 'mic'
+                ? 'bg-rose-600 text-white'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Mic className="w-3.5 h-3.5" />
+            <span>Mic</span>
           </button>
         </div>
       </div>
 
       {/* Abas Clínicas */}
-      <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/40 text-xs font-semibold">
+      <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/40 text-xs font-semibold shrink-0">
         <button
+          type="button"
           onClick={() => setActiveTab('anamnese')}
-          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition ${
+          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
             activeTab === 'anamnese'
               ? 'border-cyan-400 text-cyan-300 bg-cyan-500/5'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          Anamnese
+          <span>Anamnese</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('exame')}
-          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition ${
+          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
             activeTab === 'exame'
               ? 'border-cyan-400 text-cyan-300 bg-cyan-500/5'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <HeartPulse className="w-3.5 h-3.5" />
-          Exame / Lab
+          <span>Exame / Lab</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('conduta')}
-          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition ${
+          className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
             activeTab === 'conduta'
               ? 'border-cyan-400 text-cyan-300 bg-cyan-500/5'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <ClipboardCheck className="w-3.5 h-3.5" />
-          Fechamento
+          <span>Fechamento</span>
         </button>
       </div>
 
       {/* Conteúdo das Abas */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {activeTab === 'anamnese' && (
           <>
             {/* Histórico de Conversa */}
@@ -157,9 +199,10 @@ export default function ClinicalPanel({
                   return (
                     <button
                       key={topic.id}
+                      type="button"
                       disabled={!stationStarted || asked}
                       onClick={() => onAskTopic(topic)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs border flex items-center justify-between transition ${
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs border flex items-center justify-between transition cursor-pointer ${
                         asked
                           ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                           : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200 disabled:opacity-40'
@@ -192,9 +235,10 @@ export default function ClinicalPanel({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-slate-100">{exam.label}</span>
                         <button
+                          type="button"
                           disabled={!stationStarted || done}
                           onClick={() => onDoPhysicalExam(exam)}
-                          className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0"
+                          className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
                           {done ? 'Realizado' : `Examinar (-${exam.timeCost}s)`}
                         </button>
@@ -226,9 +270,10 @@ export default function ClinicalPanel({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-slate-100">{lab.label}</span>
                         <button
+                          type="button"
                           disabled={!stationStarted || done}
                           onClick={() => onDoLabExam(lab)}
-                          className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0"
+                          className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
                           {done ? 'Solicitado' : `Solicitar (-${lab.timeCost}s)`}
                         </button>
@@ -307,9 +352,10 @@ export default function ClinicalPanel({
             </div>
 
             <button
+              type="button"
               disabled={!stationStarted}
               onClick={onFinishStation}
-              className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-emerald-950/50 transition"
+              className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-emerald-950/50 transition cursor-pointer"
             >
               Encerrar Estação e Gerar Nota (30 pts)
             </button>
@@ -317,80 +363,81 @@ export default function ClinicalPanel({
         )}
       </div>
 
-      {/* Input Livre de Pergunta ao Paciente */}
+      {/* Área de Entrada na Anamnese (Escrever ou Microfone) */}
       {activeTab === 'anamnese' && (
-        <div className="p-2.5 border-t border-slate-800 bg-slate-950/70 space-y-1.5">
-          {(mic?.isListening || mic?.interimTranscript || mic?.error) && (
-            <div className="flex items-center justify-between text-[11px] px-1">
-              <span className={mic?.error ? 'text-rose-400' : 'text-cyan-300 truncate'}>
-                {mic?.error
-                  ? mic.error
-                  : mic?.interimTranscript
-                  ? `Ouvindo: "${mic.interimTranscript}"`
-                  : 'Fale agora sua pergunta ao paciente...'}
-              </span>
-              {mic?.isListening && (
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/80 shrink-0">
+          {inputMode === 'write' ? (
+            <form onSubmit={handleSubmit} className="flex gap-2">
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                disabled={!stationStarted}
+                placeholder={
+                  stationStarted
+                    ? 'Pergunte livremente (ex: teve febre? tem sangue nas fezes?)'
+                    : 'Inicie a estação para conversar...'
+                }
+                className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+              <button
+                type="submit"
+                disabled={!stationStarted || !inputText.trim()}
+                className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white shrink-0 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 text-xs">
+                {mic?.error ? (
+                  <span className="text-rose-400 block truncate">{mic.error}</span>
+                ) : isSpeaking ? (
+                  <span className="text-amber-300 block truncate">Paciente falando...</span>
+                ) : mic?.isListening ? (
+                  <span className="text-cyan-300 block truncate">
+                    {mic?.interimTranscript
+                      ? `Ouvindo: "${mic.interimTranscript}"`
+                      : 'Ouvindo sua pergunta ao vivo...'}
+                  </span>
+                ) : mic?.isSupported ? (
+                  <span className="text-slate-300 block truncate">
+                    Modo Microfone ativo — toque para falar
+                  </span>
+                ) : (
+                  <span className="text-slate-400 block truncate">
+                    Voz não suportada aqui; toque em Escrever
+                  </span>
+                )}
+              </div>
+
+              {mic?.isSupported && (
                 <button
                   type="button"
-                  onClick={mic.stopListening}
-                  className="text-slate-400 hover:text-slate-200 underline ml-2 shrink-0 cursor-pointer"
+                  disabled={!stationStarted || isSpeaking}
+                  onClick={mic.toggleListening}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 ${
+                    mic.isListening
+                      ? 'bg-rose-600/30 border-rose-500 text-rose-100 animate-pulse'
+                      : 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white'
+                  }`}
                 >
-                  Parar
+                  {mic.isListening ? (
+                    <>
+                      <MicOff className="w-4 h-4" />
+                      <span>Parar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-4 h-4" />
+                      <span>Falar</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
           )}
-
-          <form onSubmit={handleSubmit} className="flex gap-2">
-            <input
-              type="text"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              disabled={!stationStarted}
-              placeholder={
-                stationStarted
-                  ? 'Pergunte livremente (ex: teve febre? tem sangue nas fezes?)'
-                  : 'Inicie a estação para conversar...'
-              }
-              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-            />
-
-            {mic?.isSupported && (
-              <button
-                type="button"
-                disabled={!stationStarted || isSpeaking}
-                onClick={mic.toggleListening}
-                title={
-                  !stationStarted
-                    ? 'Inicie a estação para usar o microfone'
-                    : isSpeaking
-                    ? 'Aguarde o paciente terminar de falar'
-                    : mic.isListening
-                    ? 'Parar captura de voz'
-                    : 'Falar pergunta ao vivo'
-                }
-                className={`px-3 py-2 rounded-lg border transition flex items-center justify-center cursor-pointer disabled:opacity-40 ${
-                  mic.isListening
-                    ? 'bg-rose-600/25 border-rose-500 text-rose-200 animate-pulse'
-                    : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                {mic.isListening ? (
-                  <MicOff className="w-4 h-4" />
-                ) : (
-                  <Mic className="w-4 h-4" />
-                )}
-              </button>
-            )}
-
-            <button
-              type="submit"
-              disabled={!stationStarted || !inputText.trim()}
-              className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
         </div>
       )}
     </div>

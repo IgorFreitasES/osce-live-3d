@@ -32,6 +32,11 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
+  const [inputMode, setInputMode] = useState(() => {
+    if (typeof window === 'undefined') return 'write';
+    return localStorage.getItem('osce_input_mode') === 'mic' ? 'mic' : 'write';
+  });
+
   const [apiKey, setApiKey] = useState(() => {
     if (typeof window === 'undefined') return '';
     return localStorage.getItem('osce_gemini_key') || '';
@@ -42,12 +47,23 @@ export default function App() {
   const [evaluation, setEvaluation] = useState(null);
 
   const mic = useSpeechRecognition({
-  lang: 'pt-BR',
-  disabled: !stationStarted || isSpeaking || Boolean(evaluation),
-  onTranscript: (spokenText) => {
-    handleSendFreeQuestion(spokenText);
-  },
-});
+    lang: 'pt-BR',
+    disabled: !stationStarted || isSpeaking || Boolean(evaluation),
+    onTranscript: (spokenText) => {
+      handleSendFreeQuestion(spokenText);
+    },
+  });
+
+  const handleChangeInputMode = (mode) => {
+    const nextMode = mode === 'mic' ? 'mic' : 'write';
+    setInputMode(nextMode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('osce_input_mode', nextMode);
+    }
+    if (nextMode === 'write' && mic?.isListening) {
+      mic.stopListening();
+    }
+  };
 
   // Sincroniza estado visual quando o sintetizador de voz fala
   useEffect(() => {
@@ -232,7 +248,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="min-h-dvh lg:h-dvh w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden">
       <HeaderBar
         cases={cases}
         selectedCaseId={selectedCaseId}
@@ -255,9 +271,9 @@ export default function App() {
           onCancel={() => setViewMode('student')}
         />
       ) : (
-        <main className="flex-1 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
+        <main className="flex-1 min-h-0 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Coluna Esquerda: Cenário 3D */}
-          <div className="lg:col-span-7 h-64 lg:h-full relative">
+          <div className="lg:col-span-7 h-60 sm:h-72 lg:h-full relative shrink-0">
             <SceneViewport
               caseData={activeCase}
               isSpeaking={isSpeaking}
@@ -265,20 +281,22 @@ export default function App() {
             />
 
             {!stationStarted && !evaluation && (
-              <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-6 text-center">
-                <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-3">
+              <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+                <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-2.5">
                   {activeCase.specialty} • 30 Pontos
                 </span>
-                <h2 className="text-xl lg:text-2xl font-bold text-white max-w-md">
+                <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-white max-w-md">
                   {activeCase.title}
                 </h2>
                 <p className="text-xs text-slate-300 max-w-md mt-2 leading-relaxed">
-                  Paciente: <strong>{activeCase.patient.name}</strong>. Ao iniciar, o paciente entrará no ambiente e você terá{' '}
-                  {Math.floor(activeCase.durationSeconds / 60)} minutos para concluir a estação.
+                  Paciente: <strong>{activeCase.patient.name}</strong>. Ao iniciar, o paciente
+                  entrará no ambiente e você terá {Math.floor(activeCase.durationSeconds / 60)}{' '}
+                  minutos para concluir a estação.
                 </p>
                 <button
+                  type="button"
                   onClick={handleStartStation}
-                  className="mt-5 flex items-center gap-2 px-6 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-sm font-bold text-white shadow-lg shadow-cyan-950/60 transition cursor-pointer"
+                  className="mt-4 sm:mt-5 flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-cyan-950/60 transition cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   Iniciar Estação OSCE Live!
@@ -288,12 +306,14 @@ export default function App() {
           </div>
 
           {/* Coluna Direita: Painel Clínico */}
-          <div className="lg:col-span-5 h-full overflow-hidden">
+          <div className="lg:col-span-5 min-h-0 flex-1 lg:h-full flex flex-col">
             <ClinicalPanel
               caseData={activeCase}
               stationStarted={stationStarted}
               isSpeaking={isSpeaking}
               mic={mic}
+              inputMode={inputMode}
+              onChangeInputMode={handleChangeInputMode}
               messages={messages}
               sessionState={sessionState}
               onBasicAction={handleBasicAction}
