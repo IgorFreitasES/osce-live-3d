@@ -1,19 +1,8 @@
 /**
- * Serviço de conversa natural do paciente/acompanhante via Gemini API
- * Usa o proxy seguro no Cloudflare Workers por padrão (mantendo a chave oculta),
- * ou chamada direta caso o usuário informe uma API Key própria no navegador.
+ * Serviço de conversa natural do paciente/acompanhante e geração/extração
+ * de estações OSCE via Gemini API (Cloudflare Workers Proxy).
  */
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
-
-const GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
-  'gemini-3.8-flash',
-];
-
-function buildDirectEndpoint(model) {
-  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-}
 
 export function buildPatientSystemPrompt(caseData, studentProfile) {
   const topicsSummary = (caseData.anamneseTopics || [])
@@ -33,8 +22,12 @@ export function buildPatientSystemPrompt(caseData, studentProfile) {
       ? `O médico que está atendendo você é uma mulher e deve ser chamado(a) de "${doctorGreeting}" (tratamento feminino, ex.: "Doutora", "senhora").`
       : `O médico que está atendendo você deve ser chamado de "${doctorGreeting}" (tratamento adequado ao perfil informado).`;
 
+  const speakerPersona = caseData.patient.accompaniedBy
+    ? `${caseData.patient.accompaniedBy} (acompanhante de ${caseData.patient.name})`
+    : caseData.patient.name;
+
   return [
-    `Você está interpretando ${caseData.patient.accompaniedBy || caseData.patient.name} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
+    `Você está interpretando ${speakerPersona} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
     `Caso clínico: ${caseData.title}.`,
     `Queixa principal inicial: "${caseData.patient.chiefComplaint}".`,
     addressRule,
@@ -49,7 +42,6 @@ export function buildPatientSystemPrompt(caseData, studentProfile) {
 }
 
 export async function generatePatientReply({
-  apiKey,
   caseData,
   messages,
   userQuestion,
@@ -81,30 +73,6 @@ export async function generatePatientReply({
   };
 
   try {
-    // 1. Se o usuário informou uma chave própria no navegador, chama direto
-    if (apiKey && apiKey.trim()) {
-      for (const model of GEMINI_MODELS) {
-        const response = await fetch(
-          `${buildDirectEndpoint(model)}?key=${encodeURIComponent(apiKey.trim())}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-          }
-        );
-
-        if (response.status === 404) continue;
-        if (!response.ok) return { text: fallbackReply, usedAI: false };
-
-        const data = await response.json();
-        const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (aiText) return { text: aiText, usedAI: true };
-      }
-
-      return { text: fallbackReply, usedAI: false };
-    }
-
-    // 2. Caso contrário, usa o proxy seguro no Cloudflare Workers (sem expor chave)
     const response = await fetch(PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -112,21 +80,83 @@ export async function generatePatientReply({
     });
 
     if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      console.warn('[OSCE Proxy] Erro HTTP:', response.status, errBody);
       return { text: fallbackReply, usedAI: false };
     }
 
     const data = await response.json();
     const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-
-    if (!aiText) {
-      return { text: fallbackReply, usedAI: false };
-    }
+    if (!aiText) return { text: fallbackReply, usedAI: false };
 
     return { text: aiText, usedAI: true };
   } catch (err) {
     console.warn('[OSCE Proxy] Falha de rede:', err);
     return { text: fallbackReply, usedAI: false };
   }
+}
+
+export async function extractCaseFromMaterial({ rawText = '', fileData = null }) {
+  const instruction = [
+    'Você é um especialista em educação médica e criação de estações práticas OSCE.',
+    'Analise o texto e/ou documento anexado (caso clínico, apostila, checklist ou resumo) e extraia/estruture uma estação OSCE completa.',
+    'Responda EXCLUSIVAMENTE com um objeto JSON válido (sem blocos de markdown ```json), contendo exatamente estas chaves:',
+    '{',
+    '  "title": "Título curto da estação",',
+    '  "specialty": "Pediatria | Clínica Médica | Ginecologia e Obstetrícia | Cirurgia | Saúde Coletiva",',
+    '  "scenario": "consultorio | enfermaria",',
+    '  "patientName": "Nome e idade do paciente",',
+    '  "patientProfile": "child_girl | child_boy | adult_female | adult_male | elderly_female | elderly_male",',
+    '  "accompaniedBy": "Nome/parentesco do acompanhante ou string vazia se vier sozinho",',
+    '  "companionProfile": "none | mother | father | elderly_female | elderly_male",',
+    '  "chiefComplaint": "Fala inicial natural em primeira pessoa do paciente ou acompanhante",',
+    '  "question1": "Principal pergunta/tópico da anamnese",',
+    '  "answer1": "Resposta realista do paciente/acompanhante a essa pergunta",',
+    '  "examResult": "Achados objetivos do exame físico e sinais vitais",',
+    '  "correctDiag": "Diagnóstico principal correto",',
+    '  "wrongDiag": "Diagnóstico diferencial distrator plausível",',
+    '  "correctMgmt": "Conduta terapêutica e exames de primeira linha"',
+    '}',
+  ].join('\n');
+
+  const parts = [{ text: instruction }];
+
+  if (rawText && rawText.trim()) {
+    parts.push({ text: `Material textual / checklist:\n${rawText.trim()}` });
+  }
+
+  if (fileData?.base64 && fileData?.mimeType) {
+    parts.push({
+      inline_data: {
+        mime_type: fileData.mimeType,
+        data: fileData.base64,
+      },
+    });
+  }
+
+  const requestBody = {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      temperature: 0.25,
+      maxOutputTokens: 1200,
+    },
+  };
+
+  const response = await fetch(PROXY_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(requestBody),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Erro HTTP ${response.status} ao processar material com IA.`);
+  }
+
+  const data = await response.json();
+  const rawOutput = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const cleanedJson = rawOutput
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  return JSON.parse(cleanedJson);
 }

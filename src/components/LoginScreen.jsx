@@ -15,9 +15,7 @@ import {
 import { auth, googleProvider } from '../services/firebaseClient.js';
 import AmbientLoginBackdrop from './AmbientLoginBackdrop.jsx';
 
-const ALLOWED_PROFESSOR_EMAILS = [
-  '3512trindade@gmail.com',
-];
+const ALLOWED_PROFESSOR_EMAILS = ['3512trindade@gmail.com'];
 
 export default function LoginScreen({
   initialStudentProfile,
@@ -38,7 +36,6 @@ export default function LoginScreen({
   const [authError, setAuthError] = useState('');
   const [loadingAuth, setLoadingAuth] = useState(false);
 
-  // Processa o retorno do login via redirecionamento no telemóvel (iOS/Android)
   useEffect(() => {
     if (!auth) return;
 
@@ -107,19 +104,8 @@ export default function LoginScreen({
       return;
     }
 
-    const isMobileDevice =
-      typeof navigator !== 'undefined' &&
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
     try {
       setLoadingAuth(true);
-
-      // No iPhone/Android usa redirecionamento direto para não ser bloqueado
-      if (isMobileDevice) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      }
-
       const result = await signInWithPopup(auth, googleProvider);
       const userEmail = (result.user.email || '').trim().toLowerCase();
       const allowedList = ALLOWED_PROFESSOR_EMAILS.map((e) => e.trim().toLowerCase());
@@ -153,7 +139,6 @@ export default function LoginScreen({
       <AmbientLoginBackdrop />
 
       <div className="relative z-10 w-full max-w-md rounded-2xl bg-slate-950/90 border border-slate-800 p-6 shadow-2xl backdrop-blur-md">
-        {/* Logo do Programa */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400 mb-3">
             <Stethoscope className="w-6 h-6" />
@@ -166,7 +151,6 @@ export default function LoginScreen({
           </p>
         </div>
 
-        {/* Abas de Perfil */}
         <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 mb-5">
           <button
             type="button"

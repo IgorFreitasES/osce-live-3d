@@ -7,8 +7,44 @@ import {
   LogOut,
   Stethoscope,
   User,
+  Users,
 } from 'lucide-react';
 import AmbientLoginBackdrop from './AmbientLoginBackdrop.jsx';
+
+function getProfileBadgeLabel(profile) {
+  switch (profile) {
+    case 'child_girl':
+      return 'Criança (Menina)';
+    case 'child_boy':
+      return 'Criança (Menino)';
+    case 'elderly_female':
+      return 'Idosa';
+    case 'elderly_male':
+      return 'Idoso';
+    case 'adult_female':
+      return 'Mulher Adulta';
+    case 'adult_male':
+      return 'Homem Adulto';
+    default:
+      return null;
+  }
+}
+
+function getCompanionBadgeLabel(companionProfile, accompaniedBy) {
+  if (!accompaniedBy && (!companionProfile || companionProfile === 'none')) return null;
+  switch (companionProfile) {
+    case 'mother':
+      return 'Mãe';
+    case 'father':
+      return 'Pai';
+    case 'elderly_female':
+      return 'Avó / Idosa';
+    case 'elderly_male':
+      return 'Avô / Idoso';
+    default:
+      return accompaniedBy || 'Acompanhante';
+  }
+}
 
 export default function CaseSelectionScreen({
   cases = [],
@@ -84,6 +120,13 @@ export default function CaseSelectionScreen({
           {filteredCases.map((item) => {
             const isEnfermaria = item.scenario === 'enfermaria';
             const durationMin = Math.max(1, Math.round((item.durationSeconds || 420) / 60));
+            const patientBadge = getProfileBadgeLabel(
+              item.patient?.profile || (item.patient?.isChild ? 'child_girl' : null)
+            );
+            const companionBadge = getCompanionBadgeLabel(
+              item.patient?.companionProfile,
+              item.patient?.accompaniedBy
+            );
 
             return (
               <div
@@ -117,11 +160,23 @@ export default function CaseSelectionScreen({
                       <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span>
                         <strong>Paciente:</strong> {item.patient?.name}
-                        {item.patient?.accompaniedBy
-                          ? ` • ${item.patient.accompaniedBy}`
-                          : ''}
+                        {patientBadge ? ` (${patientBadge})` : ''}
                       </span>
                     </p>
+
+                    {(item.patient?.accompaniedBy || companionBadge) && (
+                      <p className="flex items-center gap-1.5 text-slate-300">
+                        <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>
+                          <strong>Acompanhante:</strong>{' '}
+                          {item.patient?.accompaniedBy || companionBadge}
+                          {item.patient?.accompaniedBy && companionBadge
+                            ? ` • ${companionBadge}`
+                            : ''}
+                        </span>
+                      </p>
+                    )}
+
                     <p className="flex items-center gap-1.5 text-slate-400">
                       <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                       <span>Duração: {durationMin} min</span>

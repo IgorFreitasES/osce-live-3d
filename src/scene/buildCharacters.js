@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Constrói um personagem humanoide estilizado em blocos (voxel/low-poly)
- * articulado para Médico, Paciente Adulto/Criança ou Acompanhante.
+ * articulado para Médico, Criança (menina/menino), Adulto ou Idoso(a).
  */
 export function createHumanFigure({
   shirtColor = '#38bdf8',
@@ -11,10 +11,26 @@ export function createHumanFigure({
   hairColor = '#1f2937',
   isDoctor = false,
   avatarGender = 'male',
+  profile = null,
   scale = 1,
 }) {
+  const isChildGirl = profile === 'child_girl';
+  const isChildBoy = profile === 'child_boy';
+  const isChild = isChildGirl || isChildBoy;
+  const isElderly = profile === 'elderly_female' || profile === 'elderly_male';
+
+  const resolvedGender =
+    profile === 'child_girl' || profile === 'elderly_female' || profile === 'adult_female'
+      ? 'female'
+      : profile === 'child_boy' || profile === 'elderly_male' || profile === 'adult_male'
+      ? 'male'
+      : avatarGender;
+
+  const resolvedScale = isChild ? Math.min(scale, 0.72) : scale;
+  const resolvedHairColor = isElderly ? '#e2e8f0' : hairColor;
+
   const group = new THREE.Group();
-  group.scale.set(scale, scale, scale);
+  group.scale.set(resolvedScale, resolvedScale, resolvedScale);
 
   const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65 });
   const shirtMat = new THREE.MeshStandardMaterial({
@@ -22,7 +38,7 @@ export function createHumanFigure({
     roughness: 0.7,
   });
   const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.8 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.9 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: resolvedHairColor, roughness: 0.9 });
 
   // Pernas
   const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.68, 0.16), pantsMat);
@@ -33,12 +49,14 @@ export function createHumanFigure({
   rightLeg.position.set(0.11, 0.34, 0);
   rightLeg.castShadow = true;
 
-  // Tronco
+  // Tronco (leve inclinação para idosos)
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.64, 0.24), shirtMat);
   torso.position.set(0, 1.0, 0);
+  if (isElderly) {
+    torso.rotation.x = 0.08;
+  }
   torso.castShadow = true;
 
-  // Detalhe de jaleco e estetoscópio se for médico
   if (isDoctor) {
     const lapelMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.6 });
     const leftLapel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.02), lapelMat);
@@ -70,9 +88,9 @@ export function createHumanFigure({
   rightArm.position.set(0.31, 1.01, 0);
   rightArm.castShadow = true;
 
-  // Grupo da cabeça (para animar fala e olhar)
+  // Grupo da cabeça
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.52, 0);
+  headGroup.position.set(0, 1.52, isElderly ? 0.03 : 0);
 
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.32), skinMat);
   head.castShadow = true;
@@ -82,8 +100,7 @@ export function createHumanFigure({
   hair.position.set(0, 0.16, -0.01);
   headGroup.add(hair);
 
-  // Detalhe de cabelo comprido quando avatarGender for 'female'
-  if (avatarGender === 'female') {
+  if (resolvedGender === 'female') {
     const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.1), hairMat);
     backHair.position.set(0, 0.02, -0.14);
     backHair.castShadow = true;
@@ -95,6 +112,20 @@ export function createHumanFigure({
     rightSideHair.position.set(0.16, 0.04, -0.04);
 
     headGroup.add(backHair, leftSideHair, rightSideHair);
+
+    // Maria-chiquinhas para criança menina
+    if (isChildGirl) {
+      const pigMat = new THREE.MeshStandardMaterial({ color: '#f43f5e', roughness: 0.6 });
+      const leftPig = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.1), hairMat);
+      leftPig.position.set(-0.22, 0.14, -0.02);
+      const rightPig = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.1), hairMat);
+      rightPig.position.set(0.22, 0.14, -0.02);
+      const leftBow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.04), pigMat);
+      leftBow.position.set(-0.19, 0.21, 0.02);
+      const rightBow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.04), pigMat);
+      rightBow.position.set(0.19, 0.21, 0.02);
+      headGroup.add(leftPig, rightPig, leftBow, rightBow);
+    }
   }
 
   // Olhos

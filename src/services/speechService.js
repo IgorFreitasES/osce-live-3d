@@ -1,7 +1,7 @@
 /**
  * Serviço de síntese de voz para os personagens da estação OSCE.
- * Seleciona voz pt-BR consistente por perfil (feminino/masculino),
- * ajusta ritmo/tom por papel e fala sentença por sentença.
+ * Adapta timbre, altura (pitch) e ritmo (rate) conforme o perfil demográfico:
+ * criança menina/menino, mãe/mulher adulta, pai/homem adulto, idosa/idoso.
  */
 const FEMALE_VOICE_HINTS = [
   'luciana',
@@ -47,31 +47,30 @@ function splitIntoSentences(text) {
 }
 
 export function inferSpeakerProfile(caseData) {
+  const compProfile = caseData?.patient?.companionProfile;
+  if (caseData?.patient?.accompaniedBy && compProfile && compProfile !== 'none') {
+    if (compProfile === 'father') return 'adult_male';
+    if (compProfile === 'elderly_male') return 'elderly_male';
+    if (compProfile === 'elderly_female') return 'elderly_female';
+    return 'adult_female';
+  }
+
+  const patProfile = caseData?.patient?.profile;
+  if (patProfile) {
+    return patProfile;
+  }
+
   const speakerLabel = String(
     caseData?.patient?.accompaniedBy || caseData?.patient?.name || ''
   ).toLowerCase();
 
-  if (
-    speakerLabel.includes('mãe') ||
-    speakerLabel.includes('mae') ||
-    speakerLabel.includes('avó') ||
-    speakerLabel.includes('avo') ||
-    speakerLabel.includes('tia') ||
-    speakerLabel.includes('sra')
-  ) {
-    return 'female';
-  }
+  if (speakerLabel.includes('menina') || speakerLabel.includes('criança')) return 'child_girl';
+  if (speakerLabel.includes('menino')) return 'child_boy';
+  if (speakerLabel.includes('avó') || speakerLabel.includes('idosa')) return 'elderly_female';
+  if (speakerLabel.includes('avô') || speakerLabel.includes('idoso')) return 'elderly_male';
+  if (speakerLabel.includes('pai') || speakerLabel.includes('sr')) return 'adult_male';
 
-  if (
-    speakerLabel.includes('pai') ||
-    speakerLabel.includes('avô') ||
-    speakerLabel.includes('sr')
-  ) {
-    return 'male';
-  }
-
-  // Padrão para pediatria com acompanhante quando não especificado
-  return 'female';
+  return 'adult_female';
 }
 
 class SpeechService {
@@ -80,7 +79,7 @@ class SpeechService {
     this.isSpeaking = false;
     this.onStateChange = null;
     this.voices = [];
-    this.profile = 'female';
+    this.profile = 'adult_female';
     this._playToken = 0;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -104,7 +103,7 @@ class SpeechService {
   }
 
   setProfile(profile) {
-    this.profile = profile === 'male' ? 'male' : 'female';
+    this.profile = profile || 'adult_female';
   }
 
   setProfileFromCase(caseData) {
@@ -116,6 +115,14 @@ class SpeechService {
     if (!this.enabled) {
       this.stop();
     }
+  }
+
+  _isMaleProfile() {
+    return (
+      this.profile === 'male' ||
+      this.profile === 'adult_male' ||
+      this.profile === 'elderly_male'
+    );
   }
 
   _pickVoice() {
@@ -134,9 +141,9 @@ class SpeechService {
         : list.filter((v) => String(v.lang || '').toLowerCase().startsWith('pt'));
 
     const pool = ptVoices.length > 0 ? ptVoices : list;
-    const hints = this.profile === 'male' ? MALE_VOICE_HINTS : FEMALE_VOICE_HINTS;
-    const oppositeHints =
-      this.profile === 'male' ? FEMALE_VOICE_HINTS : MALE_VOICE_HINTS;
+    const isMale = this._isMaleProfile();
+    const hints = isMale ? MALE_VOICE_HINTS : FEMALE_VOICE_HINTS;
+    const oppositeHints = isMale ? FEMALE_VOICE_HINTS : MALE_VOICE_HINTS;
 
     for (const hint of hints) {
       const match = pool.find((v) => String(v.name || '').toLowerCase().includes(hint));
@@ -151,10 +158,23 @@ class SpeechService {
   }
 
   _getProsody() {
-    if (this.profile === 'male') {
-      return { rate: 0.98, pitch: 0.9 };
+    switch (this.profile) {
+      case 'child_girl':
+        return { rate: 1.12, pitch: 1.42 };
+      case 'child_boy':
+        return { rate: 1.1, pitch: 1.32 };
+      case 'elderly_female':
+        return { rate: 0.9, pitch: 0.96 };
+      case 'elderly_male':
+        return { rate: 0.88, pitch: 0.78 };
+      case 'adult_male':
+      case 'male':
+        return { rate: 0.98, pitch: 0.9 };
+      case 'adult_female':
+      case 'female':
+      default:
+        return { rate: 1.04, pitch: 1.06 };
     }
-    return { rate: 1.04, pitch: 1.06 };
   }
 
   stop() {
