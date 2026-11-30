@@ -218,7 +218,6 @@ function applySeatedPose(rig, x, z, yaw, isChild = false) {
   rig.headGroup.rotation.set(0, 0, 0);
   rig.leftLegPivot.position.set(-0.115, 0.47, 0);
   rig.rightLegPivot.position.set(0.115, 0.47, 0);
-  // Rotação negativa em X projeta as pernas para frente (+Z local) sobre o assento
   rig.leftLegPivot.rotation.set(-1.25, 0, 0);
   rig.rightLegPivot.rotation.set(-1.25, 0, 0);
   rig.leftArmPivot.rotation.set(-0.35, 0, 0);
@@ -306,7 +305,6 @@ function buildPaddedChair(fabricColor = '#d6cfc2') {
     roughness: 0.3,
   });
 
-  // Encosto fica em -Z local e assento em +Z local (frente da cadeira = +Z)
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.48), fabricMat);
   seat.position.set(0, 0.46, 0.02);
   seat.castShadow = true;
@@ -590,12 +588,23 @@ export default function SceneViewport({
 
     let patientSeatX = 0.25;
     let patientSeatZ = -0.55;
-    // Olhando de frente para o médico/mesa (em direção a -X, +Z)
-    let patientFaceAngle = -Math.PI * 0.65;
+    // Giro para a esquerda (+Math.PI / 2) a partir de -Math.PI * 0.65 -> -Math.PI * 0.15
+    let patientFaceAngle = -Math.PI * 0.15;
 
     const bedX = 1.45;
     const bedZ = -1.15;
     const mattressTopY = 0.63;
+
+    const wardCompanionX = 2.28;
+    const wardCompanionZ = -0.25;
+    const wardCompanionYaw = -Math.PI * 0.75;
+
+    // Meia volta (+Math.PI) a partir de -0.35 -> Math.PI - 0.35
+    const doctorStartX = isEnfermaria ? -1.15 : -0.52;
+    const doctorStartZ = isEnfermaria ? 0.68 : 0.68;
+    const doctorTargetX = isEnfermaria ? 0.42 : -0.52;
+    const doctorTargetZ = isEnfermaria ? -0.52 : 0.68;
+    const doctorTargetYaw = isEnfermaria ? Math.PI * 0.52 : Math.PI - 0.35;
 
     if (isEnfermaria) {
       const winFrame = new THREE.Mesh(
@@ -698,13 +707,10 @@ export default function SceneViewport({
       curtainPanel.castShadow = true;
       scene.add(curtainRail, curtainPanel);
 
-      patientSeatX = 0.15;
-      patientSeatZ = -0.35;
-      patientFaceAngle = Math.PI * 0.45;
       if (hasCompanion) {
         const visitorChair = buildPaddedChair('#d6cfc2');
-        visitorChair.position.set(patientSeatX, 0, patientSeatZ);
-        visitorChair.rotation.y = patientFaceAngle;
+        visitorChair.position.set(wardCompanionX, 0, wardCompanionZ);
+        visitorChair.rotation.y = wardCompanionYaw;
         scene.add(visitorChair);
       }
     } else {
@@ -780,7 +786,7 @@ export default function SceneViewport({
 
       patientSeatX = 0.25;
       patientSeatZ = -0.55;
-      patientFaceAngle = -Math.PI * 0.65;
+      patientFaceAngle = -Math.PI * 0.15;
 
       const patientChair = buildPaddedChair('#d6cfc2');
       patientChair.position.set(patientSeatX, 0, patientSeatZ);
@@ -791,8 +797,8 @@ export default function SceneViewport({
       secondChair.rotation.y = patientFaceAngle;
 
       const doctorChair = buildPaddedChair('#334155');
-      doctorChair.position.set(-0.52, 0, 0.68);
-      doctorChair.rotation.y = -0.35;
+      doctorChair.position.set(doctorTargetX, 0, doctorTargetZ);
+      doctorChair.rotation.y = doctorTargetYaw;
 
       scene.add(patientChair, secondChair, doctorChair);
 
@@ -911,13 +917,6 @@ export default function SceneViewport({
       scene.add(rightGas);
     }
 
-    // No consultório o médico fica sentado atrás da mesa; na enfermaria caminha até o leito
-    const doctorStartX = isEnfermaria ? -0.95 : -0.52;
-    const doctorStartZ = isEnfermaria ? 0.55 : 0.68;
-    const doctorTargetX = isEnfermaria ? 0.32 : -0.52;
-    const doctorTargetZ = isEnfermaria ? -0.55 : 0.68;
-    const doctorTargetYaw = isEnfermaria ? Math.PI * 0.65 : -0.35;
-
     const doctorIsFemale = stateRef.current.caseData?.doctorGender === 'female';
     const doctorRig = createCharacterRig({
       shirtColor: '#f8fafc',
@@ -988,8 +987,7 @@ export default function SceneViewport({
           isFemale: compIsFemale,
           isDoctor: false,
         });
-        companionRig.root.position.set(entryX, 0, entryZ);
-        companionRig.root.rotation.y = Math.PI / 2;
+        applySeatedPose(companionRig, wardCompanionX, wardCompanionZ, wardCompanionYaw, false);
         scene.add(companionRig.root);
       }
     } else {
@@ -1014,7 +1012,7 @@ export default function SceneViewport({
       }
     }
 
-    let phase = isEnfermaria ? (hasCompanion ? 'idle' : 'lying') : 'idle';
+    let phase = isEnfermaria ? 'lying' : 'idle';
     let doctorWalking = false;
     let doorAngle = 0;
     let walkTime = 0;
@@ -1047,10 +1045,15 @@ export default function SceneViewport({
           doctorRig.root.rotation.y = doctorTargetYaw;
           resetWalkStep(doctorRig);
           applyLyingPose(speakerRig, bedX, mattressTopY, bedZ);
-          phase = hasCompanion ? 'idle' : 'lying';
+          phase = 'lying';
           if (companionRig) {
-            resetStandingPose(companionRig);
-            companionRig.root.position.set(entryX, 0, entryZ);
+            applySeatedPose(
+              companionRig,
+              wardCompanionX,
+              wardCompanionZ,
+              wardCompanionYaw,
+              false
+            );
           }
         } else {
           applySeatedPose(doctorRig, doctorTargetX, doctorTargetZ, doctorTargetYaw, false);
@@ -1074,13 +1077,16 @@ export default function SceneViewport({
           doctorWalking = true;
           doctorRig.root.position.set(doctorStartX, 0, doctorStartZ);
           applyLyingPose(speakerRig, bedX, mattressTopY, bedZ);
-          if (hasCompanion && companionRig) {
-            resetStandingPose(companionRig);
-            companionRig.root.position.set(entryX, 0, entryZ);
-            phase = 'walking';
-          } else {
-            phase = 'lying';
+          if (companionRig) {
+            applySeatedPose(
+              companionRig,
+              wardCompanionX,
+              wardCompanionZ,
+              wardCompanionYaw,
+              false
+            );
           }
+          phase = 'lying';
         } else {
           doctorWalking = false;
           applySeatedPose(doctorRig, doctorTargetX, doctorTargetZ, doctorTargetYaw, false);
@@ -1096,9 +1102,16 @@ export default function SceneViewport({
         cameraIntroActive = false;
         if (isEnfermaria) {
           applyLyingPose(speakerRig, bedX, mattressTopY, bedZ);
-          if (!hasCompanion) {
-            phase = 'lying';
+          if (companionRig) {
+            applySeatedPose(
+              companionRig,
+              wardCompanionX,
+              wardCompanionZ,
+              wardCompanionYaw,
+              false
+            );
           }
+          phase = 'lying';
         } else {
           applySeatedPose(doctorRig, doctorTargetX, doctorTargetZ, doctorTargetYaw, false);
           phase = 'idle';
@@ -1126,6 +1139,15 @@ export default function SceneViewport({
 
       if (isEnfermaria) {
         applyLyingPose(speakerRig, bedX, mattressTopY, bedZ);
+        if (companionRig) {
+          applySeatedPose(
+            companionRig,
+            wardCompanionX,
+            wardCompanionZ,
+            wardCompanionYaw,
+            false
+          );
+        }
       } else {
         applySeatedPose(doctorRig, doctorTargetX, doctorTargetZ, doctorTargetYaw, false);
       }
@@ -1158,58 +1180,65 @@ export default function SceneViewport({
         }
       }
 
-      if (phase === 'walking') {
-        const walker = isEnfermaria && companionRig ? companionRig : speakerRig;
-        const speed = 1.5 * dt;
-        const dx = patientSeatX - walker.root.position.x;
-        const dz = patientSeatZ - walker.root.position.z;
-        const dist = Math.hypot(dx, dz);
+      if (!isEnfermaria) {
+        if (phase === 'walking') {
+          const speed = 1.5 * dt;
+          const dx = patientSeatX - speakerRig.root.position.x;
+          const dz = patientSeatZ - speakerRig.root.position.z;
+          const dist = Math.hypot(dx, dz);
 
-        if (dist > 0.03) {
-          walker.root.position.x = moveToward(walker.root.position.x, patientSeatX, speed);
-          walker.root.position.z = moveToward(walker.root.position.z, patientSeatZ, speed);
-          walker.root.rotation.y = Math.atan2(dx, dz);
-
-          walkTime += dt * 9;
-          animateWalkStep(walker, walkTime);
-
-          if (!isEnfermaria && childRig) {
-            const cdx = childTargetX - childRig.root.position.x;
-            const cdz = childTargetZ - childRig.root.position.z;
-            childRig.root.position.x = moveToward(
-              childRig.root.position.x,
-              childTargetX,
+          if (dist > 0.03) {
+            speakerRig.root.position.x = moveToward(
+              speakerRig.root.position.x,
+              patientSeatX,
               speed
             );
-            childRig.root.position.z = moveToward(
-              childRig.root.position.z,
-              childTargetZ,
+            speakerRig.root.position.z = moveToward(
+              speakerRig.root.position.z,
+              patientSeatZ,
               speed
             );
-            childRig.root.rotation.y = Math.atan2(cdx, cdz);
-            animateWalkStep(childRig, -walkTime);
+            speakerRig.root.rotation.y = Math.atan2(dx, dz);
+
+            walkTime += dt * 9;
+            animateWalkStep(speakerRig, walkTime);
+
+            if (childRig) {
+              const cdx = childTargetX - childRig.root.position.x;
+              const cdz = childTargetZ - childRig.root.position.z;
+              childRig.root.position.x = moveToward(
+                childRig.root.position.x,
+                childTargetX,
+                speed
+              );
+              childRig.root.position.z = moveToward(
+                childRig.root.position.z,
+                childTargetZ,
+                speed
+              );
+              childRig.root.rotation.y = Math.atan2(cdx, cdz);
+              animateWalkStep(childRig, -walkTime);
+            }
+          } else {
+            phase = 'seated';
           }
-        } else {
-          phase = 'seated';
-        }
-      } else if (phase === 'seated') {
-        const sitter = isEnfermaria && companionRig ? companionRig : speakerRig;
-        applySeatedPose(
-          sitter,
-          patientSeatX,
-          patientSeatZ,
-          patientFaceAngle,
-          sitter === speakerRig && mainIsChild
-        );
+        } else if (phase === 'seated') {
+          applySeatedPose(
+            speakerRig,
+            patientSeatX,
+            patientSeatZ,
+            patientFaceAngle,
+            mainIsChild
+          );
 
-        if (!isEnfermaria && childRig) {
-          applySeatedPose(childRig, childTargetX, childTargetZ, patientFaceAngle, true);
+          if (childRig) {
+            applySeatedPose(childRig, childTargetX, childTargetZ, patientFaceAngle, true);
+          }
         }
       }
 
-      const activeWalker = isEnfermaria && companionRig ? companionRig : speakerRig;
-      const passedDoor = activeWalker.root.position.x > entryX + 1.05;
-      const shouldDoorOpen = phase === 'walking' && !passedDoor;
+      const passedDoor = speakerRig.root.position.x > entryX + 1.05;
+      const shouldDoorOpen = !isEnfermaria && phase === 'walking' && !passedDoor;
       const targetDoorAngle = shouldDoorOpen ? -Math.PI * 0.46 : 0;
       doorAngle = moveToward(doorAngle, targetDoorAngle, dt * 3.4);
       door.hingePivot.rotation.y = doorAngle;
