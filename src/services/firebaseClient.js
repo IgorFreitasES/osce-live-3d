@@ -3,13 +3,13 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyDNsuV9D6w1fP5cVeWIA9tc8l8u01a98M",
+  apiKey: "AIzaSyAHbuuFYXh61fSv7nMv5E78nJDu9tnMHPM",
   authDomain: "osce-live.firebaseapp.com",
   projectId: "osce-live",
   storageBucket: "osce-live.firebasestorage.app",
   messagingSenderId: "680973204550",
-  appId: "1:680973204550:web:e45e6625f1f9a216ed861d1",
-  measurementId: "G-6K04C6099Z"
+  appId: "1:680973204550:web:a728f57951526dbd581e47",
+  measurementId: "G-WP80CDRHWZ"
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
