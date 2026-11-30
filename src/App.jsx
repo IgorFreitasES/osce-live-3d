@@ -126,7 +126,7 @@ export default function App() {
     setSessionState(createEmptySession());
     setEvaluation(null);
     speechService.stop();
-  }, [activeCase]);
+  }, [activeCase.id]);
 
   useEffect(() => {
     if (
@@ -423,6 +423,7 @@ export default function App() {
             caseData={sceneCaseData}
             isSpeaking={isSpeaking}
             stationStarted={stationStarted}
+            washedHands={sessionState.actions.washedHands}
           />
 
           {!stationStarted && !evaluation && (

@@ -4,12 +4,20 @@ import { buildConsultorioRoom, buildEnfermariaRoom } from '../scene/buildRooms.j
 
 /**
  * Viewport 3D encapsulado em React (useRef + useEffect)
- * Renderiza o consultório ou enfermaria, anima chegada do paciente e sincronia labial.
+ * Renderiza o consultório ou enfermaria, anima chegada do paciente,
+ * higienização das mãos com álcool em gel e sincronia labial.
  */
-export default function SceneViewport({ caseData, isSpeaking, stationStarted }) {
+export default function SceneViewport({
+  caseData,
+  isSpeaking,
+  stationStarted,
+  washedHands = false,
+}) {
   const mountRef = useRef(null);
   const speakingRef = useRef(isSpeaking);
   const startedRef = useRef(stationStarted);
+  const washedHandsRef = useRef(washedHands);
+  const rubStartTimeRef = useRef(null);
 
   useEffect(() => {
     speakingRef.current = isSpeaking;
@@ -18,6 +26,14 @@ export default function SceneViewport({ caseData, isSpeaking, stationStarted }) 
   useEffect(() => {
     startedRef.current = stationStarted;
   }, [stationStarted]);
+
+  useEffect(() => {
+    const prev = washedHandsRef.current;
+    washedHandsRef.current = washedHands;
+    if (washedHands && !prev) {
+      rubStartTimeRef.current = performance.now();
+    }
+  }, [washedHands]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -77,6 +93,56 @@ export default function SceneViewport({ caseData, isSpeaking, stationStarted }) 
     const roomState = isEnfermaria
       ? buildEnfermariaRoom(scene, caseData)
       : buildConsultorioRoom(scene, caseData);
+
+    // Frasco de álcool em gel posicionado sobre a mesa/bancada
+    const alcoholBottle = new THREE.Group();
+    const bottleBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.042, 0.048, 0.14, 16),
+      new THREE.MeshStandardMaterial({
+        color: '#e0f2fe',
+        roughness: 0.25,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
+    bottleBody.position.y = 0.07;
+    bottleBody.castShadow = true;
+
+    const bottleLabel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.044, 0.044, 0.065, 16),
+      new THREE.MeshStandardMaterial({
+        color: '#0284c7',
+        roughness: 0.5,
+      })
+    );
+    bottleLabel.position.y = 0.07;
+
+    const pumpNeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.016, 0.035, 12),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
+    );
+    pumpNeck.position.y = 0.155;
+
+    const pumpNozzle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.055, 0.018, 0.024),
+      new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4 })
+    );
+    pumpNozzle.position.set(0.012, 0.172, 0);
+
+    alcoholBottle.add(bottleBody, bottleLabel, pumpNeck, pumpNozzle);
+
+    if (isEnfermaria) {
+      alcoholBottle.position.set(1.25, 0.66, 0.45);
+    } else {
+      alcoholBottle.position.set(0.72, 0.78, 0.22);
+    }
+    scene.add(alcoholBottle);
+
+    const baseLeftArmRotX = roomState.doctor?.parts?.leftArm?.rotation.x ?? 0;
+    const baseRightArmRotX = roomState.doctor?.parts?.rightArm?.rotation.x ?? 0;
+    const baseLeftArmRotY = roomState.doctor?.parts?.leftArm?.rotation.y ?? 0;
+    const baseRightArmRotY = roomState.doctor?.parts?.rightArm?.rotation.y ?? 0;
 
     let frameId;
     const clock = new THREE.Clock();
@@ -142,6 +208,55 @@ export default function SceneViewport({ caseData, isSpeaking, stationStarted }) 
       // Respiração sutil quando parado
       if (roomState.doctor?.parts?.torso) {
         roomState.doctor.parts.torso.scale.y = 1 + Math.sin(elapsed * 2.2) * 0.012;
+      }
+
+      // Animação de higienização das mãos com álcool em gel (duração de ~2.5s)
+      const docLeftArm = roomState.doctor?.parts?.leftArm;
+      const docRightArm = roomState.doctor?.parts?.rightArm;
+      let isRubbingHands = false;
+
+      if (rubStartTimeRef.current !== null && docLeftArm && docRightArm) {
+        const dtSec = (performance.now() - rubStartTimeRef.current) / 1000;
+        if (dtSec < 2.5) {
+          isRubbingHands = true;
+          const rubWave = Math.sin(dtSec * 18);
+          docLeftArm.rotation.x = -0.85 + rubWave * 0.14;
+          docRightArm.rotation.x = -0.85 - rubWave * 0.14;
+          docLeftArm.rotation.y = 0.35 + Math.cos(dtSec * 18) * 0.08;
+          docRightArm.rotation.y = -0.35 - Math.cos(dtSec * 18) * 0.08;
+        } else {
+          rubStartTimeRef.current = null;
+        }
+      }
+
+      if (!isRubbingHands && docLeftArm && docRightArm) {
+        docLeftArm.rotation.x = THREE.MathUtils.lerp(
+          docLeftArm.rotation.x,
+          baseLeftArmRotX,
+          0.12
+        );
+        docRightArm.rotation.x = THREE.MathUtils.lerp(
+          docRightArm.rotation.x,
+          baseRightArmRotX,
+          0.12
+        );
+        docLeftArm.rotation.y = THREE.MathUtils.lerp(
+          docLeftArm.rotation.y,
+          baseLeftArmRotY,
+          0.12
+        );
+        docRightArm.rotation.y = THREE.MathUtils.lerp(
+          docRightArm.rotation.y,
+          baseRightArmRotY,
+          0.12
+        );
+      }
+
+      // Destaque sutil no frasco quando o álcool foi aplicado
+      if (washedHandsRef.current) {
+        alcoholBottle.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.04);
+      } else {
+        alcoholBottle.scale.setScalar(1);
       }
 
       // Animação de fala (boca e cabeça do paciente/acompanhante)

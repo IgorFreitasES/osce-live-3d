@@ -9,7 +9,6 @@ import {
   Mic,
   MicOff,
   Send,
-  UserCheck,
 } from 'lucide-react';
 
 export default function ClinicalPanel({
@@ -50,25 +49,12 @@ export default function ClinicalPanel({
 
           <button
             type="button"
-            disabled={!stationStarted || sessionState.actions.presented}
-            onClick={() =>
-              onBasicAction('presented', 'Olá, eu sou o médico responsável pelo atendimento hoje.')
-            }
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
-              sessionState.actions.presented
-                ? 'bg-slate-800 border-cyan-500/40 text-cyan-200'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Apresentar</span>
-          </button>
-
-          <button
-            type="button"
             disabled={!stationStarted || sessionState.actions.washedHands}
             onClick={() =>
-              onBasicAction('washedHands', '*Higienizei as mãos com álcool 70% antes de examinar.*')
+              onBasicAction(
+                'washedHands',
+                '*Higienizei as mãos com álcool 70% antes de examinar.*'
+              )
             }
             className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
               sessionState.actions.washedHands
@@ -77,7 +63,7 @@ export default function ClinicalPanel({
             }`}
           >
             <HandMetal className="w-3.5 h-3.5" />
-            <span>Mãos</span>
+            <span>Passar álcool</span>
           </button>
         </div>
 
@@ -158,7 +144,11 @@ export default function ClinicalPanel({
       </div>
 
       {/* Conteúdo das Abas */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+      <div
+        className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 ${
+          activeTab === 'anamnese' ? 'pb-20 sm:pb-3.5' : ''
+        }`}
+      >
         {activeTab === 'anamnese' && (
           <div className="space-y-2.5 pr-1">
             {messages.map((msg, idx) => (
@@ -332,7 +322,7 @@ export default function ClinicalPanel({
 
       {/* Área de Entrada na Anamnese (Escrever ou Microfone) */}
       {activeTab === 'anamnese' && (
-        <div className="p-2.5 border-t border-slate-800 bg-slate-950/80 shrink-0">
+        <div className="fixed bottom-0 inset-x-0 z-30 sm:static p-2.5 border-t border-slate-800 bg-slate-950/95 sm:bg-slate-950/80 backdrop-blur-md sm:backdrop-blur-none shrink-0">
           {inputMode === 'write' ? (
             <form onSubmit={handleSubmit} className="flex gap-2">
               <input
