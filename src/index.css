@@ -7,9 +7,17 @@
     --font-mono: 'Fira Code', monospace;
   }
 
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
   body {
     font-family: var(--font-sans);
-    overflow: hidden;
+    touch-action: pan-y;
   }
 
   h1, h2, h3, .font-display {
