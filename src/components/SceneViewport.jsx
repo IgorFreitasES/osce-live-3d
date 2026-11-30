@@ -3,7 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   createAnatomyPosterTexture,
+  createCardiacMonitorTexture,
   createDiplomaTexture,
+  createFabricTexture,
+  createGardenWindowTexture,
   createScreenTexture,
   createTileFloorTextures,
   createWoodTextures,
@@ -32,7 +35,6 @@ function createCharacterRig({
   const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.75 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 });
 
-  // Pernas
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.115, 0.78, 0);
   const rightLegPivot = new THREE.Group();
@@ -57,7 +59,6 @@ function createCharacterRig({
 
   root.add(leftLegPivot, rightLegPivot);
 
-  // Tronco
   const torsoPivot = new THREE.Group();
   torsoPivot.position.set(0, 0.78, 0);
 
@@ -69,7 +70,6 @@ function createCharacterRig({
   torsoMesh.castShadow = true;
   torsoPivot.add(torsoMesh);
 
-  // Jaleco e estetoscópio no pescoço para o médico
   if (isDoctor) {
     const coatSkirt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.19, 0.215, 0.34, 18),
@@ -93,7 +93,6 @@ function createCharacterRig({
     torsoPivot.add(stethCollar);
   }
 
-  // Braços
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(-0.25, 0.58, 0);
   const rightArmPivot = new THREE.Group();
@@ -118,7 +117,6 @@ function createCharacterRig({
 
   torsoPivot.add(leftArmPivot, rightArmPivot);
 
-  // Cabeça proporcional (inclusive para criança)
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.66, 0);
 
@@ -154,7 +152,6 @@ function createCharacterRig({
   hairCap.position.set(0, 0.09 + headRadius * 0.98, -0.01);
   hairCap.rotation.x = -0.24;
 
-  // Olhos discretos
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.3 });
   const eyeGeo = new THREE.SphereGeometry(0.017, 10, 10);
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
@@ -190,6 +187,56 @@ function createCharacterRig({
     rightArmPivot,
     baseJawY: 0.08 + headRadius * 0.42,
   };
+}
+
+function applyLyingPose(rig, bedX, bedY, bedZ) {
+  rig.root.position.set(bedX, bedY, bedZ);
+  rig.root.rotation.set(-Math.PI / 2, 0, 0);
+
+  rig.torsoPivot.position.set(0, 0.24, 0);
+  rig.torsoPivot.rotation.set(0, 0, 0);
+
+  rig.headGroup.position.set(0, 0.66, 0);
+  rig.headGroup.rotation.set(0.35, 0, 0);
+
+  rig.leftLegPivot.position.set(-0.115, 0.24, 0);
+  rig.rightLegPivot.position.set(0.115, 0.24, 0);
+  rig.leftLegPivot.rotation.set(0, 0, 0);
+  rig.rightLegPivot.rotation.set(0, 0, 0);
+
+  rig.leftArmPivot.rotation.set(0.15, 0, 0.12);
+  rig.rightArmPivot.rotation.set(0.15, 0, -0.12);
+}
+
+function resetStandingPose(rig) {
+  rig.root.rotation.set(0, Math.PI / 2, 0);
+  rig.torsoPivot.position.set(0, 0.78, 0);
+  rig.torsoPivot.rotation.set(0, 0, 0);
+  rig.headGroup.position.set(0, 0.66, 0);
+  rig.headGroup.rotation.set(0, 0, 0);
+  rig.leftLegPivot.position.set(-0.115, 0.78, 0);
+  rig.rightLegPivot.position.set(0.115, 0.78, 0);
+  rig.leftLegPivot.rotation.set(0, 0, 0);
+  rig.rightLegPivot.rotation.set(0, 0, 0);
+  rig.leftArmPivot.rotation.set(-0.15, 0, 0);
+  rig.rightArmPivot.rotation.set(-0.15, 0, 0);
+}
+
+function animateWalkStep(rig, walkPhase) {
+  const swing = Math.sin(walkPhase) * 0.44;
+  rig.leftLegPivot.rotation.x = swing;
+  rig.rightLegPivot.rotation.x = -swing;
+  rig.leftArmPivot.rotation.x = -swing * 0.55;
+  rig.rightArmPivot.rotation.x = swing * 0.55;
+  rig.torsoPivot.position.y = 0.78 + Math.abs(Math.cos(walkPhase)) * 0.025;
+}
+
+function resetWalkStep(rig) {
+  rig.leftLegPivot.rotation.x = 0;
+  rig.rightLegPivot.rotation.x = 0;
+  rig.leftArmPivot.rotation.x = -0.15;
+  rig.rightArmPivot.rotation.x = -0.15;
+  rig.torsoPivot.position.y = 0.78;
 }
 
 function buildDoorUnit(width = 1.05, height = 2.18) {
@@ -285,6 +332,65 @@ function buildGasPanel() {
   return panel;
 }
 
+function buildHospitalBed({ woodMat, chromeMat, sheetTex, blanketTex }) {
+  const bedGroup = new THREE.Group();
+
+  const bedBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.36, 2.25), chromeMat);
+  bedBase.position.y = 0.28;
+  bedBase.castShadow = true;
+  bedBase.receiveShadow = true;
+
+  const mattress = new THREE.Mesh(
+    new THREE.BoxGeometry(1.08, 0.18, 2.12),
+    new THREE.MeshStandardMaterial({ map: sheetTex, roughness: 0.65 })
+  );
+  mattress.position.y = 0.54;
+  mattress.castShadow = true;
+  mattress.receiveShadow = true;
+
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.14, 1.15),
+    new THREE.MeshStandardMaterial({ map: blanketTex, roughness: 0.78 })
+  );
+  blanket.position.set(0, 0.67, 0.45);
+  blanket.castShadow = true;
+
+  const pillow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.11, 0.38),
+    new THREE.MeshStandardMaterial({ map: sheetTex, roughness: 0.72 })
+  );
+  pillow.position.set(0, 0.68, -0.78);
+  pillow.castShadow = true;
+
+  const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 0.08), woodMat);
+  headboard.position.set(0, 0.52, -1.12);
+  headboard.castShadow = true;
+
+  const footboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.56, 0.07), woodMat);
+  footboard.position.set(0, 0.34, 1.12);
+  footboard.castShadow = true;
+
+  // Grades laterais do leito
+  const railGeo = new THREE.BoxGeometry(0.03, 0.03, 0.92);
+  const postGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.22, 8);
+  for (const sideX of [-0.57, 0.57]) {
+    const topRail = new THREE.Mesh(railGeo, chromeMat);
+    topRail.position.set(sideX, 0.76, -0.15);
+    const midRail = new THREE.Mesh(railGeo, chromeMat);
+    midRail.position.set(sideX, 0.68, -0.15);
+    bedGroup.add(topRail, midRail);
+
+    for (const rz of [-0.56, 0.26]) {
+      const post = new THREE.Mesh(postGeo, chromeMat);
+      post.position.set(sideX, 0.66, rz);
+      bedGroup.add(post);
+    }
+  }
+
+  bedGroup.add(bedBase, mattress, blanket, pillow, headboard, footboard);
+  return bedGroup;
+}
+
 function moveToward(current, target, maxStep) {
   const diff = target - current;
   if (Math.abs(diff) <= maxStep) return target;
@@ -321,13 +427,30 @@ export default function SceneViewport({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#dfd7cb');
 
+    const isEnfermaria = stateRef.current.caseData?.scenario === 'enfermaria';
+
     const camera = new THREE.PerspectiveCamera(
       42,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.1,
       100
     );
-    camera.position.set(-2.9, 2.75, 4.9);
+
+    const finalCamPos = isEnfermaria
+      ? new THREE.Vector3(-2.45, 2.35, 3.85)
+      : new THREE.Vector3(-2.85, 2.7, 4.85);
+    const finalCamTarget = isEnfermaria
+      ? new THREE.Vector3(0.75, 1.02, -0.75)
+      : new THREE.Vector3(0.2, 1.12, -0.45);
+
+    const introCamPos = isEnfermaria
+      ? new THREE.Vector3(-3.85, 2.25, 2.65)
+      : new THREE.Vector3(-4.2, 2.35, 3.35);
+    const introCamTarget = isEnfermaria
+      ? new THREE.Vector3(0.1, 1.05, -0.85)
+      : new THREE.Vector3(-1.4, 1.1, -1.25);
+
+    camera.position.copy(finalCamPos);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -337,13 +460,19 @@ export default function SceneViewport({
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0.15, 1.15, -0.35);
+    controls.target.copy(finalCamTarget);
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
-    controls.minDistance = 2.6;
+    controls.minDistance = 2.2;
     controls.maxDistance = 10.5;
 
-    // Iluminação quente e clara no estilo da referência
+    let cameraIntroActive = false;
+    let cameraIntroProgress = 0;
+    const onUserInteract = () => {
+      cameraIntroActive = false;
+    };
+    controls.addEventListener('start', onUserInteract);
+
     const hemiLight = new THREE.HemisphereLight('#fffaf0', '#b8afa2', 1.35);
     hemiLight.position.set(0, 6, 0);
     scene.add(hemiLight);
@@ -360,13 +489,10 @@ export default function SceneViewport({
     mainLight.shadow.camera.bottom = -6;
     scene.add(mainLight);
 
-    const fillLight = new THREE.PointLight('#fef3c7', 0.75, 14);
+    const fillLight = new THREE.PointLight('#fef3c7', 0.78, 14);
     fillLight.position.set(0.5, 3.2, -0.2);
     scene.add(fillLight);
 
-    const isEnfermaria = stateRef.current.caseData?.scenario === 'enfermaria';
-
-    // Texturas procedurais
     const { map: floorMap } = createTileFloorTextures();
     const { map: woodMap } = createWoodTextures();
     const xrayTex = createXrayNegatoscopeTexture();
@@ -375,8 +501,12 @@ export default function SceneViewport({
     const diplomaTex = createDiplomaTexture();
     const laptopTex = createScreenTexture('laptop');
     const tabletTex = createScreenTexture('tablet');
+    const cardiacTex = createCardiacMonitorTexture();
+    const gardenTex = createGardenWindowTexture();
+    const sheetTex = createFabricTexture('#f8fafc', '#cbd5e1');
+    const blanketTex = createFabricTexture('#93c5fd', '#60a5fa');
+    const curtainTex = createFabricTexture('#d6cfc2', '#a89f91');
 
-    // Piso cerâmico quadriculado
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorMap,
       roughness: 0.42,
@@ -387,7 +517,6 @@ export default function SceneViewport({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Paredes em tom areia/off-white quente e rodapé
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#dfd3c3',
       roughness: 0.85,
@@ -417,7 +546,6 @@ export default function SceneViewport({
 
     scene.add(backWall, backBaseboard, rightWall, leftWall);
 
-    // Porta na parede esquerda (abre na entrada e fecha logo após passagem)
     const door = buildDoorUnit(1.05, 2.18);
     door.frameGroup.position.set(-5.31, 0, -1.75);
     door.frameGroup.rotation.y = Math.PI / 2;
@@ -438,113 +566,135 @@ export default function SceneViewport({
       roughness: 0.55,
     });
 
-    let patientSeatX = 0.25;
-    let patientSeatZ = -0.75;
-    let patientFaceAngle = -Math.PI * 0.55;
+    const pData = stateRef.current.caseData?.patient || {};
+    const hasCompanion =
+      Boolean(pData.accompaniedBy) && pData.companionProfile !== 'none';
+
+    let patientSeatX = 0.22;
+    let patientSeatZ = -0.68;
+    let patientFaceAngle = -0.35;
+
+    const bedX = 1.45;
+    const bedZ = -1.15;
+    const mattressTopY = 0.63;
 
     if (isEnfermaria) {
-      // === CENÁRIO ENFERMARIA ===
       // Janela ampla com vista de jardim na parede esquerda
       const winFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.1, 1.15, 2.15),
+        new THREE.BoxGeometry(0.12, 1.25, 2.25),
         new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
       );
       winFrame.position.set(-5.3, 1.75, 1.0);
-      const winGlass = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.0, 1.0),
-        new THREE.MeshBasicMaterial({ color: '#bae6fd' })
+      const winGarden = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.05, 1.06),
+        new THREE.MeshBasicMaterial({ map: gardenTex })
       );
-      winGlass.rotation.y = Math.PI / 2;
-      winGlass.position.set(-5.24, 1.75, 1.0);
-      scene.add(winFrame, winGlass);
+      winGarden.rotation.y = Math.PI / 2;
+      winGarden.position.set(-5.235, 1.75, 1.0);
+      scene.add(winFrame, winGarden);
 
-      // Leito hospitalar articulado
-      const bedGroup = new THREE.Group();
-      bedGroup.position.set(1.65, 0, -1.2);
-
-      const bedBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.36, 2.25), chromeMat);
-      bedBase.position.y = 0.28;
-      bedBase.castShadow = true;
-
-      const mattress = new THREE.Mesh(
-        new THREE.BoxGeometry(1.08, 0.18, 2.12),
-        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 })
-      );
-      mattress.position.y = 0.54;
-      mattress.castShadow = true;
-
-      const blanket = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.19, 1.25),
-        new THREE.MeshStandardMaterial({ color: '#93c5fd', roughness: 0.75 })
-      );
-      blanket.position.set(0, 0.545, 0.42);
-
-      const pillow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 0.12, 0.38),
-        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 })
-      );
-      pillow.position.set(0, 0.68, -0.78);
-
-      const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 0.08), woodMat);
-      headboard.position.set(0, 0.52, -1.12);
-
-      bedGroup.add(bedBase, mattress, blanket, pillow, headboard);
+      // Leito hospitalar completo com grades laterais e texturas de tecido
+      const bedGroup = buildHospitalBed({
+        woodMat,
+        chromeMat,
+        sheetTex,
+        blanketTex,
+      });
+      bedGroup.position.set(bedX, 0, bedZ);
       scene.add(bedGroup);
 
       // Painel de gases na parede atrás do leito
       const gas = buildGasPanel();
-      gas.position.set(1.65, 1.55, -3.28);
+      gas.position.set(bedX, 1.55, -3.28);
       scene.add(gas);
 
-      // Mesa de cabeceira e monitor multiparamétrico
+      // Mesa de cabeceira + jarra/copo + monitor multiparamétrico
       const nightstand = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.72, 0.5),
-        cabinetMat
+        new THREE.BoxGeometry(0.58, 0.72, 0.52),
+        woodMat
       );
-      nightstand.position.set(2.75, 0.36, -1.85);
+      nightstand.position.set(2.55, 0.36, -1.85);
       nightstand.castShadow = true;
 
-      const monitor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.28, 0.14),
+      const pitcher = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.045, 0.18, 14),
+        new THREE.MeshStandardMaterial({
+          color: '#e0f2fe',
+          transparent: true,
+          opacity: 0.8,
+        })
+      );
+      pitcher.position.set(2.42, 0.81, -1.72);
+
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.026, 0.09, 12),
+        new THREE.MeshStandardMaterial({
+          color: '#e0f2fe',
+          transparent: true,
+          opacity: 0.8,
+        })
+      );
+      cup.position.set(2.62, 0.765, -1.68);
+
+      const monitorHousing = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 0.32, 0.14),
         new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 })
       );
-      monitor.position.set(2.75, 0.88, -1.85);
+      monitorHousing.position.set(2.55, 0.9, -1.88);
       const monitorScreen = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.32, 0.22),
-        new THREE.MeshBasicMaterial({ map: laptopTex })
+        new THREE.PlaneGeometry(0.4, 0.26),
+        new THREE.MeshBasicMaterial({ map: cardiacTex })
       );
-      monitorScreen.position.set(2.75, 0.88, -1.775);
+      monitorScreen.position.set(2.55, 0.9, -1.805);
 
-      scene.add(nightstand, monitor, monitorScreen);
+      scene.add(nightstand, pitcher, cup, monitorHousing, monitorScreen);
 
-      // Suporte de soro
+      // Suporte de soro com bomba de infusão
       const ivPole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.018, 0.025, 1.95, 12),
         chromeMat
       );
-      ivPole.position.set(0.85, 0.98, -1.95);
+      ivPole.position.set(0.65, 0.98, -1.95);
       const ivBag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.22, 0.06),
+        new THREE.BoxGeometry(0.13, 0.24, 0.06),
         new THREE.MeshStandardMaterial({
           color: '#e0f2fe',
           transparent: true,
           opacity: 0.85,
         })
       );
-      ivBag.position.set(0.85, 1.78, -1.88);
-      scene.add(ivPole, ivBag);
+      ivBag.position.set(0.65, 1.78, -1.88);
+      const infusionPump = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.22, 0.14),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45 })
+      );
+      infusionPump.position.set(0.65, 1.25, -1.89);
+      scene.add(ivPole, ivBag, infusionPump);
 
-      // Cadeira acolchoada ao lado do leito para o paciente/acompanhante
-      patientSeatX = 0.25;
+      // Trilho e cortina lateral
+      const curtainRail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.04, 2.6),
+        chromeMat
+      );
+      curtainRail.position.set(3.45, 2.75, 0.35);
+      const curtainPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 2.45, 0.65),
+        new THREE.MeshStandardMaterial({ map: curtainTex, roughness: 0.85 })
+      );
+      curtainPanel.position.set(3.45, 1.5, -0.75);
+      curtainPanel.castShadow = true;
+      scene.add(curtainRail, curtainPanel);
+
+      patientSeatX = 0.15;
       patientSeatZ = -0.35;
-      patientFaceAngle = -Math.PI * 0.5;
-      const visitorChair = buildPaddedChair('#d6cfc2');
-      visitorChair.position.set(patientSeatX, 0, patientSeatZ);
-      visitorChair.rotation.y = patientFaceAngle;
-      scene.add(visitorChair);
+      patientFaceAngle = Math.PI * 0.45;
+      if (hasCompanion) {
+        const visitorChair = buildPaddedChair('#d6cfc2');
+        visitorChair.position.set(patientSeatX, 0, patientSeatZ);
+        visitorChair.rotation.y = patientFaceAngle;
+        scene.add(visitorChair);
+      }
     } else {
-      // === CENÁRIO CONSULTÓRIO AMBULATORIAL ===
-      // Mesa executiva de madeira com gaveteiro lateral
       const deskGroup = new THREE.Group();
       deskGroup.position.set(-0.25, 0, 0.15);
       deskGroup.rotation.y = -0.35;
@@ -571,7 +721,6 @@ export default function SceneViewport({
       );
       modestyPanel.position.set(-0.18, 0.45, -0.32);
 
-      // Notebook, tablet e estetoscópio sobre a mesa
       const laptopBase = new THREE.Mesh(
         new THREE.BoxGeometry(0.36, 0.02, 0.25),
         chromeMat
@@ -616,7 +765,6 @@ export default function SceneViewport({
       );
       scene.add(deskGroup);
 
-      // Cadeiras acolchoadas do outro lado da mesa para paciente/acompanhante
       patientSeatX = 0.22;
       patientSeatZ = -0.68;
       patientFaceAngle = -0.35;
@@ -631,7 +779,6 @@ export default function SceneViewport({
 
       scene.add(patientChair, secondChair);
 
-      // Negatoscópio iluminado na parede esquerda com radiografia de tórax
       const negFrame = new THREE.Mesh(
         new THREE.BoxGeometry(0.1, 0.88, 1.75),
         new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.4 })
@@ -646,7 +793,6 @@ export default function SceneViewport({
       negScreen.position.set(-5.22, 1.72, -0.25);
       scene.add(negFrame, negScreen);
 
-      // Diplomas na parede esquerda
       const diplomaMat = new THREE.MeshBasicMaterial({ map: diplomaTex });
       const frameMat = new THREE.MeshStandardMaterial({ color: '#5c2d16', roughness: 0.5 });
       [-0.75, 0.15].forEach((dz) => {
@@ -658,7 +804,6 @@ export default function SceneViewport({
         scene.add(dFrame, dArt);
       });
 
-      // Pôsteres anatômicos na parede do fundo
       const poster1 = new THREE.Mesh(
         new THREE.PlaneGeometry(0.68, 0.92),
         new THREE.MeshBasicMaterial({ map: anatomyTex1 })
@@ -679,7 +824,6 @@ export default function SceneViewport({
 
       scene.add(poster1, poster2, poster3);
 
-      // Armário alto de consultório
       const cabinet = new THREE.Mesh(
         new THREE.BoxGeometry(0.95, 2.05, 0.55),
         cabinetMat
@@ -688,7 +832,6 @@ export default function SceneViewport({
       cabinet.castShadow = true;
       scene.add(cabinet);
 
-      // Carrinho auxiliar inox
       const cart = new THREE.Group();
       cart.position.set(2.15, 0, -2.65);
       const shelfTop = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.04, 0.45), chromeMat);
@@ -711,7 +854,6 @@ export default function SceneViewport({
       }
       scene.add(cart);
 
-      // Maca clínica à direita
       const examTable = new THREE.Group();
       examTable.position.set(3.65, 0, -1.65);
       const tablePad = new THREE.Mesh(
@@ -746,14 +888,18 @@ export default function SceneViewport({
       }
       scene.add(examTable);
 
-      // Painel de gases na parede direita
       const rightGas = buildGasPanel();
       rightGas.rotation.y = -Math.PI / 2;
       rightGas.position.set(5.28, 1.65, -1.75);
       scene.add(rightGas);
     }
 
-    // Personagem Médico posicionado à mesa / frente do paciente
+    const doctorStartX = isEnfermaria ? -0.95 : -0.68;
+    const doctorStartZ = isEnfermaria ? 0.55 : 0.82;
+    const doctorTargetX = isEnfermaria ? 0.32 : -0.68;
+    const doctorTargetZ = isEnfermaria ? -0.55 : 0.82;
+    const doctorTargetYaw = isEnfermaria ? Math.PI * 0.65 : Math.PI - 0.35;
+
     const doctorIsFemale = stateRef.current.caseData?.doctorGender === 'female';
     const doctorRig = createCharacterRig({
       shirtColor: '#f8fafc',
@@ -764,17 +910,18 @@ export default function SceneViewport({
       isFemale: doctorIsFemale,
       isDoctor: true,
     });
-    doctorRig.root.position.set(isEnfermaria ? -0.95 : -0.68, 0, isEnfermaria ? -0.35 : 0.82);
-    doctorRig.root.rotation.y = isEnfermaria ? Math.PI * 0.5 : Math.PI - 0.35;
+    doctorRig.root.position.set(doctorTargetX, 0, doctorTargetZ);
+    doctorRig.root.rotation.y = doctorTargetYaw;
     scene.add(doctorRig.root);
 
-    // Personagem Paciente / Acompanhante
-    const pData = stateRef.current.caseData?.patient || {};
-    const hasCompanion =
-      Boolean(pData.accompaniedBy) && pData.companionProfile !== 'none';
-    const mainProfile = hasCompanion
-      ? pData.companionProfile
-      : pData.profile || (pData.isChild ? 'child_girl' : 'adult_female');
+    const bedPatientProfile =
+      pData.profile || (pData.isChild ? 'child_girl' : 'adult_male');
+    const mainProfile =
+      !isEnfermaria && hasCompanion
+        ? pData.companionProfile
+        : isEnfermaria
+        ? bedPatientProfile
+        : pData.profile || (pData.isChild ? 'child_girl' : 'adult_female');
 
     const mainIsChild = mainProfile === 'child_girl' || mainProfile === 'child_boy';
     const mainIsFemale =
@@ -784,7 +931,9 @@ export default function SceneViewport({
       mainProfile === 'mother';
 
     const speakerRig = createCharacterRig({
-      shirtColor: pData.companionColor || pData.shirtColor || '#d88c9a',
+      shirtColor: isEnfermaria
+        ? pData.shirtColor || '#60a5fa'
+        : pData.companionColor || pData.shirtColor || '#d88c9a',
       pantsColor: '#334155',
       skinColor: '#f1c29b',
       hairColor: mainProfile?.startsWith('elderly') ? '#cbd5e1' : '#4a3525',
@@ -796,30 +945,54 @@ export default function SceneViewport({
     const entryX = -4.55;
     const entryZ = -1.75;
 
-    speakerRig.root.position.set(entryX, 0, entryZ);
-    speakerRig.root.rotation.y = Math.PI / 2;
-    scene.add(speakerRig.root);
-
-    // Segundo personagem (criança ao lado da mãe quando há acompanhante)
+    let companionRig = null;
     let childRig = null;
-    if (hasCompanion) {
-      const childIsGirl = pData.profile === 'child_girl';
-      childRig = createCharacterRig({
-        shirtColor: pData.shirtColor || '#38bdf8',
-        pantsColor: '#1e3a8a',
-        skinColor: '#f1c29b',
-        hairColor: '#27272a',
-        isChild: true,
-        isFemale: childIsGirl,
-        isDoctor: false,
-      });
-      childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
-      childRig.root.rotation.y = Math.PI / 2;
-      scene.add(childRig.root);
+
+    if (isEnfermaria) {
+      applyLyingPose(speakerRig, bedX, mattressTopY, bedZ - 0.12);
+      scene.add(speakerRig.root);
+
+      if (hasCompanion) {
+        const compIsFemale =
+          pData.companionProfile === 'mother' ||
+          pData.companionProfile === 'elderly_female';
+        companionRig = createCharacterRig({
+          shirtColor: pData.companionColor || '#c084fc',
+          pantsColor: '#334155',
+          skinColor: '#f1c29b',
+          hairColor: pData.companionProfile === 'elderly_female' ? '#cbd5e1' : '#4a3525',
+          isChild: false,
+          isFemale: compIsFemale,
+          isDoctor: false,
+        });
+        companionRig.root.position.set(entryX, 0, entryZ);
+        companionRig.root.rotation.y = Math.PI / 2;
+        scene.add(companionRig.root);
+      }
+    } else {
+      speakerRig.root.position.set(entryX, 0, entryZ);
+      speakerRig.root.rotation.y = Math.PI / 2;
+      scene.add(speakerRig.root);
+
+      if (hasCompanion) {
+        const childIsGirl = pData.profile === 'child_girl';
+        childRig = createCharacterRig({
+          shirtColor: pData.shirtColor || '#38bdf8',
+          pantsColor: '#1e3a8a',
+          skinColor: '#f1c29b',
+          hairColor: '#27272a',
+          isChild: true,
+          isFemale: childIsGirl,
+          isDoctor: false,
+        });
+        childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
+        childRig.root.rotation.y = Math.PI / 2;
+        scene.add(childRig.root);
+      }
     }
 
-    // Controle de estado sem loop infinito: 'idle' -> 'walking' -> 'seated'
-    let phase = 'idle';
+    let phase = isEnfermaria ? (hasCompanion ? 'idle' : 'lying') : 'idle';
+    let doctorWalking = false;
     let doorAngle = 0;
     let walkTime = 0;
     let elapsed = 0;
@@ -843,58 +1016,139 @@ export default function SceneViewport({
 
       if (currentCase?.id !== lastCaseId) {
         lastCaseId = currentCase?.id;
-        phase = 'idle';
         doorAngle = 0;
-        speakerRig.root.position.set(entryX, 0, entryZ);
-        speakerRig.root.rotation.y = Math.PI / 2;
-        if (childRig) {
-          childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
-          childRig.root.rotation.y = Math.PI / 2;
+        cameraIntroActive = false;
+        doctorWalking = false;
+        doctorRig.root.position.set(doctorTargetX, 0, doctorTargetZ);
+        doctorRig.root.rotation.y = doctorTargetYaw;
+        resetWalkStep(doctorRig);
+
+        if (isEnfermaria) {
+          applyLyingPose(speakerRig, bedX, mattressTopY, bedZ - 0.12);
+          phase = hasCompanion ? 'idle' : 'lying';
+          if (companionRig) {
+            resetStandingPose(companionRig);
+            companionRig.root.position.set(entryX, 0, entryZ);
+          }
+        } else {
+          resetStandingPose(speakerRig);
+          speakerRig.root.position.set(entryX, 0, entryZ);
+          phase = 'idle';
+          if (childRig) {
+            resetStandingPose(childRig);
+            childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
+          }
         }
       }
 
       if (activeStarted && !lastStationStarted) {
-        phase = 'walking';
-        speakerRig.root.position.set(entryX, 0, entryZ);
-        if (childRig) {
-          childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
+        cameraIntroActive = true;
+        cameraIntroProgress = 0;
+        camera.position.copy(introCamPos);
+        controls.target.copy(introCamTarget);
+
+        if (isEnfermaria) {
+          doctorWalking = true;
+          doctorRig.root.position.set(doctorStartX, 0, doctorStartZ);
+          applyLyingPose(speakerRig, bedX, mattressTopY, bedZ - 0.12);
+          if (hasCompanion && companionRig) {
+            resetStandingPose(companionRig);
+            companionRig.root.position.set(entryX, 0, entryZ);
+            phase = 'walking';
+          } else {
+            phase = 'lying';
+          }
+        } else {
+          doctorWalking = false;
+          doctorRig.root.position.set(doctorTargetX, 0, doctorTargetZ);
+          doctorRig.root.rotation.y = doctorTargetYaw;
+          resetStandingPose(speakerRig);
+          speakerRig.root.position.set(entryX, 0, entryZ);
+          if (childRig) {
+            resetStandingPose(childRig);
+            childRig.root.position.set(entryX - 0.55, 0, entryZ + 0.15);
+          }
+          phase = 'walking';
         }
       } else if (!activeStarted && lastStationStarted) {
-        phase = 'idle';
+        cameraIntroActive = false;
+        if (isEnfermaria) {
+          applyLyingPose(speakerRig, bedX, mattressTopY, bedZ - 0.12);
+          if (!hasCompanion) {
+            phase = 'lying';
+          }
+        } else {
+          phase = 'idle';
+        }
       }
       lastStationStarted = activeStarted;
+
+      if (cameraIntroActive) {
+        cameraIntroProgress = Math.min(1, cameraIntroProgress + dt * 0.3);
+        const eased =
+          cameraIntroProgress < 0.5
+            ? 2 * cameraIntroProgress * cameraIntroProgress
+            : 1 - Math.pow(-2 * cameraIntroProgress + 2, 2) / 2;
+
+        camera.position.lerpVectors(introCamPos, finalCamPos, eased);
+        controls.target.lerpVectors(introCamTarget, finalCamTarget, eased);
+
+        if (cameraIntroProgress >= 1) {
+          cameraIntroActive = false;
+        }
+      }
 
       const childTargetX = patientSeatX + 0.66;
       const childTargetZ = patientSeatZ + 0.24;
 
+      if (isEnfermaria) {
+        applyLyingPose(speakerRig, bedX, mattressTopY, bedZ - 0.12);
+      }
+
+      if (doctorWalking) {
+        const docSpeed = 1.35 * dt;
+        const ddx = doctorTargetX - doctorRig.root.position.x;
+        const ddz = doctorTargetZ - doctorRig.root.position.z;
+        const dDist = Math.hypot(ddx, ddz);
+
+        if (dDist > 0.03) {
+          doctorRig.root.position.x = moveToward(
+            doctorRig.root.position.x,
+            doctorTargetX,
+            docSpeed
+          );
+          doctorRig.root.position.z = moveToward(
+            doctorRig.root.position.z,
+            doctorTargetZ,
+            docSpeed
+          );
+          doctorRig.root.rotation.y = Math.atan2(ddx, ddz);
+          walkTime += dt * 8.5;
+          animateWalkStep(doctorRig, walkTime);
+        } else {
+          doctorRig.root.position.set(doctorTargetX, 0, doctorTargetZ);
+          doctorRig.root.rotation.y = doctorTargetYaw;
+          resetWalkStep(doctorRig);
+          doctorWalking = false;
+        }
+      }
+
       if (phase === 'walking') {
-        const speed = 1.55 * dt;
-        const dx = patientSeatX - speakerRig.root.position.x;
-        const dz = patientSeatZ - speakerRig.root.position.z;
+        const walker = isEnfermaria && companionRig ? companionRig : speakerRig;
+        const speed = 1.5 * dt;
+        const dx = patientSeatX - walker.root.position.x;
+        const dz = patientSeatZ - walker.root.position.z;
         const dist = Math.hypot(dx, dz);
 
         if (dist > 0.03) {
-          speakerRig.root.position.x = moveToward(
-            speakerRig.root.position.x,
-            patientSeatX,
-            speed
-          );
-          speakerRig.root.position.z = moveToward(
-            speakerRig.root.position.z,
-            patientSeatZ,
-            speed
-          );
-          speakerRig.root.rotation.y = Math.atan2(dx, dz);
+          walker.root.position.x = moveToward(walker.root.position.x, patientSeatX, speed);
+          walker.root.position.z = moveToward(walker.root.position.z, patientSeatZ, speed);
+          walker.root.rotation.y = Math.atan2(dx, dz);
 
           walkTime += dt * 9;
-          const swing = Math.sin(walkTime) * 0.45;
-          speakerRig.leftLegPivot.rotation.x = swing;
-          speakerRig.rightLegPivot.rotation.x = -swing;
-          speakerRig.leftArmPivot.rotation.x = -swing * 0.55;
-          speakerRig.rightArmPivot.rotation.x = swing * 0.55;
-          speakerRig.torsoPivot.position.y = 0.78 + Math.abs(Math.cos(walkTime)) * 0.025;
+          animateWalkStep(walker, walkTime);
 
-          if (childRig) {
+          if (!isEnfermaria && childRig) {
             const cdx = childTargetX - childRig.root.position.x;
             const cdz = childTargetZ - childRig.root.position.z;
             childRig.root.position.x = moveToward(
@@ -908,23 +1162,22 @@ export default function SceneViewport({
               speed
             );
             childRig.root.rotation.y = Math.atan2(cdx, cdz);
-            childRig.leftLegPivot.rotation.x = -swing;
-            childRig.rightLegPivot.rotation.x = swing;
-            childRig.torsoPivot.position.y = 0.78 + Math.abs(Math.sin(walkTime)) * 0.02;
+            animateWalkStep(childRig, -walkTime);
           }
         } else {
           phase = 'seated';
         }
       } else if (phase === 'seated') {
-        speakerRig.root.position.set(patientSeatX, 0, patientSeatZ);
-        speakerRig.root.rotation.y = patientFaceAngle;
-        speakerRig.leftLegPivot.rotation.x = 1.25;
-        speakerRig.rightLegPivot.rotation.x = 1.25;
-        speakerRig.leftArmPivot.rotation.x = -0.35;
-        speakerRig.rightArmPivot.rotation.x = -0.35;
-        speakerRig.torsoPivot.position.y = 0.47;
+        const sitter = isEnfermaria && companionRig ? companionRig : speakerRig;
+        sitter.root.position.set(patientSeatX, 0, patientSeatZ);
+        sitter.root.rotation.y = patientFaceAngle;
+        sitter.leftLegPivot.rotation.x = 1.25;
+        sitter.rightLegPivot.rotation.x = 1.25;
+        sitter.leftArmPivot.rotation.x = -0.35;
+        sitter.rightArmPivot.rotation.x = -0.35;
+        sitter.torsoPivot.position.y = 0.47;
 
-        if (childRig) {
+        if (!isEnfermaria && childRig) {
           childRig.root.position.set(childTargetX, 0, childTargetZ);
           childRig.root.rotation.y = patientFaceAngle;
           childRig.leftLegPivot.rotation.x = 1.25;
@@ -933,46 +1186,40 @@ export default function SceneViewport({
           childRig.rightArmPivot.rotation.x = -0.3;
           childRig.torsoPivot.position.y = 0.47;
         }
-      } else {
-        speakerRig.leftLegPivot.rotation.x = 0;
-        speakerRig.rightLegPivot.rotation.x = 0;
-        speakerRig.torsoPivot.position.y = 0.78;
-        if (childRig) {
-          childRig.leftLegPivot.rotation.x = 0;
-          childRig.rightLegPivot.rotation.x = 0;
-          childRig.torsoPivot.position.y = 0.78;
-        }
       }
 
-      // Porta abre apenas durante a travessia e fecha imediatamente depois
-      const passedDoor = speakerRig.root.position.x > entryX + 1.05;
+      const activeWalker = isEnfermaria && companionRig ? companionRig : speakerRig;
+      const passedDoor = activeWalker.root.position.x > entryX + 1.05;
       const shouldDoorOpen = phase === 'walking' && !passedDoor;
       const targetDoorAngle = shouldDoorOpen ? -Math.PI * 0.46 : 0;
       doorAngle = moveToward(doorAngle, targetDoorAngle, dt * 3.4);
       door.hingePivot.rotation.y = doorAngle;
 
-      // Higienização das mãos do médico (apenas o gesto de esfregar as mãos)
       if (handsWashed) {
         const rub = Math.sin(elapsed * 16);
         doctorRig.leftArmPivot.rotation.x = -0.85 + rub * 0.12;
         doctorRig.rightArmPivot.rotation.x = -0.85 - rub * 0.12;
         doctorRig.leftArmPivot.rotation.z = -0.25 + rub * 0.08;
         doctorRig.rightArmPivot.rotation.z = 0.25 - rub * 0.08;
-      } else {
+      } else if (!doctorWalking) {
         doctorRig.leftArmPivot.rotation.x = -0.15;
         doctorRig.rightArmPivot.rotation.x = -0.15;
         doctorRig.leftArmPivot.rotation.z = 0;
         doctorRig.rightArmPivot.rotation.z = 0;
       }
 
-      // Movimento labial/cabeça durante fala
+      const talker = isEnfermaria && companionRig ? companionRig : speakerRig;
       if (speakingNow) {
-        speakerRig.jawMesh.position.y =
-          speakerRig.baseJawY - Math.abs(Math.sin(elapsed * 15)) * 0.018;
-        speakerRig.headGroup.rotation.x = Math.sin(elapsed * 6) * 0.035;
+        talker.jawMesh.position.y =
+          talker.baseJawY - Math.abs(Math.sin(elapsed * 15)) * 0.018;
+        if (!isEnfermaria || companionRig) {
+          talker.headGroup.rotation.x = Math.sin(elapsed * 6) * 0.035;
+        }
       } else {
-        speakerRig.jawMesh.position.y = speakerRig.baseJawY;
-        speakerRig.headGroup.rotation.x = 0;
+        talker.jawMesh.position.y = talker.baseJawY;
+        if (!isEnfermaria || companionRig) {
+          talker.headGroup.rotation.x = 0;
+        }
       }
 
       controls.update();
@@ -995,6 +1242,7 @@ export default function SceneViewport({
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
+      controls.removeEventListener('start', onUserInteract);
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement && container.contains(renderer.domElement)) {

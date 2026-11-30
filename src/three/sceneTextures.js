@@ -24,11 +24,9 @@ function makeTexture(canvas, { repeatX = 1, repeatY = 1, isColor = true } = {}) 
 export function createTileFloorTextures() {
   const { canvas, ctx } = createCanvas(512, 512);
 
-  // Base cerâmica off-white / cinza muito claro
   ctx.fillStyle = '#e7e5e0';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Leve variação tonal por ladrilho (2x2 no tile)
   const tileSize = 256;
   const tones = ['#eae8e3', '#e4e2dd', '#e6e4df', '#e8e6e1'];
   let idx = 0;
@@ -40,7 +38,6 @@ export function createTileFloorTextures() {
     }
   }
 
-  // Rejunte sutil
   ctx.strokeStyle = '#bdb9b0';
   ctx.lineWidth = 4;
   for (let i = 0; i <= 2; i++) {
@@ -70,10 +67,10 @@ export function createWoodTextures() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Veios da madeira
   for (let i = 0; i < 42; i++) {
     const y = (i / 42) * 256;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(42, 17, 4, 0.22)' : 'rgba(214, 134, 76, 0.12)';
+    ctx.strokeStyle =
+      i % 2 === 0 ? 'rgba(42, 17, 4, 0.22)' : 'rgba(214, 134, 76, 0.12)';
     ctx.lineWidth = 1.5 + (i % 3);
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -88,17 +85,175 @@ export function createWoodTextures() {
   return { map };
 }
 
+export function createFabricTexture(baseColor = '#f8fafc', shadeColor = '#e2e8f0') {
+  const { canvas, ctx } = createCanvas(256, 256);
+
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Trama sutil de tecido e dobras leves
+  ctx.strokeStyle = shadeColor;
+  ctx.globalAlpha = 0.28;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 256; i += 8) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 0.14;
+  for (let w = 0; w < 6; w++) {
+    const y0 = 24 + w * 40;
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    ctx.bezierCurveTo(85, y0 - 10, 170, y0 + 10, 256, y0 - 4);
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 1;
+  return makeTexture(canvas, { repeatX: 2, repeatY: 2, isColor: true });
+}
+
+export function createCardiacMonitorTexture() {
+  const { canvas, ctx } = createCanvas(512, 320);
+
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 512, 320);
+
+  // Grade sutil do monitor
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= 512; x += 24) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 320);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 320; y += 24) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+
+  // Traçado ECG verde
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let x = 16; x < 330; x += 6) {
+    const cycle = x % 78;
+    let dy = 0;
+    if (cycle > 24 && cycle < 30) dy = -8;
+    else if (cycle >= 30 && cycle < 34) dy = 10;
+    else if (cycle >= 34 && cycle < 40) dy = -42;
+    else if (cycle >= 40 && cycle < 45) dy = 18;
+    else if (cycle >= 54 && cycle < 64) dy = -11;
+    const py = 85 + dy;
+    if (x === 16) ctx.moveTo(x, py);
+    else ctx.lineTo(x, py);
+  }
+  ctx.stroke();
+
+  // Onda SpO2 ciano
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let x = 16; x < 330; x += 4) {
+    const py = 185 + Math.sin(x * 0.08) * 18 + Math.sin(x * 0.16) * 6;
+    if (x === 16) ctx.moveTo(x, py);
+    else ctx.lineTo(x, py);
+  }
+  ctx.stroke();
+
+  // Onda respiratória âmbar
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let x = 16; x < 330; x += 4) {
+    const py = 265 + Math.sin(x * 0.045) * 14;
+    if (x === 16) ctx.moveTo(x, py);
+    else ctx.lineTo(x, py);
+  }
+  ctx.stroke();
+
+  // Painéis numéricos laterais
+  ctx.fillStyle = '#22c55e';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('FC bpm', 352, 42);
+  ctx.font = 'bold 34px monospace';
+  ctx.fillText('82', 352, 82);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('SpO2 %', 352, 142);
+  ctx.font = 'bold 34px monospace';
+  ctx.fillText('98', 352, 182);
+
+  ctx.fillStyle = '#f87171';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('PNI mmHg', 352, 238);
+  ctx.font = 'bold 26px monospace';
+  ctx.fillText('120/78', 352, 274);
+
+  return makeTexture(canvas, { repeatX: 1, repeatY: 1, isColor: true });
+}
+
+export function createGardenWindowTexture() {
+  const { canvas, ctx } = createCanvas(512, 256);
+
+  // Céu claro suave
+  const sky = ctx.createLinearGradient(0, 0, 0, 175);
+  sky.addColorStop(0, '#bae6fd');
+  sky.addColorStop(1, '#f0f9ff');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 175);
+
+  // Gramado ao fundo
+  ctx.fillStyle = '#86efac';
+  ctx.fillRect(0, 165, 512, 91);
+
+  // Arbustos e folhagens em camadas
+  const bushColors = ['#15803d', '#16a34a', '#22c55e', '#4ade80'];
+  for (let i = 0; i < 22; i++) {
+    const bx = (i / 21) * 512;
+    const by = 148 + (i % 3) * 16;
+    const radius = 26 + (i % 4) * 10;
+    ctx.fillStyle = bushColors[i % bushColors.length];
+    ctx.beginPath();
+    ctx.arc(bx, by, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pequenas flores no jardim
+  const flowerColors = ['#f472b6', '#facc15', '#ffffff'];
+  for (let f = 0; f < 18; f++) {
+    const fx = 24 + ((f * 73) % 468);
+    const fy = 182 + ((f * 29) % 58);
+    ctx.fillStyle = flowerColors[f % flowerColors.length];
+    ctx.beginPath();
+    ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return makeTexture(canvas, { repeatX: 1, repeatY: 1, isColor: true });
+}
+
 export function createXrayNegatoscopeTexture() {
   const { canvas, ctx } = createCanvas(1024, 512);
 
-  // Tela iluminada branca/azulada do negatoscópio
   const bg = ctx.createLinearGradient(0, 0, 0, 512);
   bg.addColorStop(0, '#f8fafc');
   bg.addColorStop(1, '#e2e8f0');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Placa de radiografia de tórax centralizada
   const rxX = 362;
   const rxY = 38;
   const rxW = 300;
@@ -107,7 +262,6 @@ export function createXrayNegatoscopeTexture() {
   ctx.fillStyle = '#18202c';
   ctx.fillRect(rxX, rxY, rxW, rxH);
 
-  // Clavículas e costelas estilizadas
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -117,14 +271,12 @@ export function createXrayNegatoscopeTexture() {
   ctx.quadraticCurveTo(rxX + 215, rxY + 75, rxX + 255, rxY + 108);
   ctx.stroke();
 
-  // Campos pulmonares
   ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
   ctx.beginPath();
   ctx.ellipse(rxX + 96, rxY + 215, 44, 105, -0.06, 0, Math.PI * 2);
   ctx.ellipse(rxX + 204, rxY + 215, 44, 105, 0.06, 0, Math.PI * 2);
   ctx.fill();
 
-  // Arcos costais
   ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
   ctx.lineWidth = 3;
   for (let r = 0; r < 6; r++) {
@@ -134,7 +286,6 @@ export function createXrayNegatoscopeTexture() {
     ctx.stroke();
   }
 
-  // Silhueta cardíaca / mediastino
   ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
   ctx.beginPath();
   ctx.ellipse(rxX + 162, rxY + 255, 42, 58, 0.2, 0, Math.PI * 2);
@@ -161,7 +312,6 @@ export function createAnatomyPosterTexture(variant = 'full') {
     47
   );
 
-  // Silhueta central
   ctx.fillStyle = '#e7c6ab';
   ctx.beginPath();
   ctx.arc(192, 112, 24, 0, Math.PI * 2);
@@ -174,7 +324,6 @@ export function createAnatomyPosterTexture(variant = 'full') {
   ctx.fillRect(168, 274, 20, 145);
   ctx.fillRect(196, 274, 20, 145);
 
-  // Vasos/estruturas
   ctx.strokeStyle = '#dc2626';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -222,7 +371,6 @@ export function createDiplomaTexture() {
   ctx.lineTo(325, 195);
   ctx.stroke();
 
-  // Selo dourado
   ctx.fillStyle = '#d97706';
   ctx.beginPath();
   ctx.arc(335, 212, 18, 0, Math.PI * 2);
@@ -248,7 +396,6 @@ export function createScreenTexture(variant = 'laptop') {
     18
   );
 
-  // Blocos de interface simulados
   ctx.fillStyle = '#1e293b';
   ctx.fillRect(12, 40, 190, 144);
   ctx.fillRect(212, 40, 96, 68);
