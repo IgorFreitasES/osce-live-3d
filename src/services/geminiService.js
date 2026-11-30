@@ -28,40 +28,49 @@ export function analyzeDoctorSpeechLocal(doctorText) {
     .replace(/[\u0300-\u036f]/g, '');
 
   const presented =
-    /\b(sou|me chamo|meu nome e|ola|bom dia|boa tarde|boa noite)\b/.test(norm) &&
+    /\b(sou|me chamo|meu nome e|me apresento|ola|bom dia|boa tarde|boa noite)\b/.test(norm) &&
     /\b(medico|medica|doutor|doutora|estudante|academico|academica|interno|interna|periodo|semestre|medicina|atendimento|consulta)\b/.test(
       norm
     );
 
   const washedHands =
-    /\b(alcool|higieniz|lavei as maos|lavar as maos|limpei as maos|assepsia|antissepsia)\b/.test(
+    /\b(alcool|higieniz|lavei as maos|lavar as maos|limpei as maos|assepsia|antissepsia|gel)\b/.test(
       norm
     );
 
   return { presented, washedHands };
 }
 
-export function buildPatientSystemPrompt(caseData, studentProfile, messages = []) {
-  const topicsSummary = (caseData.anamneseTopics || [])
+export function buildPatientSystemPrompt(
+  caseData,
+  studentProfile,
+  messages = [],
+  unlockedLabs = []
+) {
+  const topicsSummary = (caseData?.anamneseTopics || [])
     .map((t) => `- ${t.label}: ${t.response}`)
     .join('\n');
 
-  const vitalsSummary = caseData.vitals
-    ? `PA: ${caseData.vitals.pa}, FC: ${caseData.vitals.fc}, FR: ${caseData.vitals.fr}, Temp: ${caseData.vitals.temp}, SpO2: ${caseData.vitals.spo2}. Achados: ${caseData.vitals.hydration}`
-    : 'Sinais vitais só devem ser revelados quando o médico realizar o exame físico.';
+  const labsSummary = (caseData?.labExams || [])
+    .map((l) => {
+      const unlocked = unlockedLabs.includes(l.id);
+      return `- ${l.label} [${unlocked ? 'LIBERADO' : 'AINDA NÃO LIBERADO'}]: ${l.result}`;
+    })
+    .join('\n');
 
   const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
   const shortAddress = getShortDoctorAddress(studentProfile, caseData);
   const alreadyGreeted = (messages || []).some((m) => m.sender === 'patient');
 
-  const speakerPersona = caseData.patient.accompaniedBy
+  const speakerPersona = caseData?.patient?.accompaniedBy
     ? `${caseData.patient.accompaniedBy} (acompanhante de ${caseData.patient.name})`
-    : caseData.patient.name;
+    : caseData?.patient?.name || 'Paciente';
 
   return [
-    `Você está interpretando ${speakerPersona} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
-    `Caso clínico: ${caseData.title}.`,
-    `Queixa principal inicial: "${caseData.patient.chiefComplaint}".`,
+    `Você está interpretando ${speakerPersona} em uma estação simulada de OSCE na área de ${caseData?.specialty || 'Clínica Médica'}.`,
+    `Caso clínico: ${caseData?.title || 'Atendimento clínico'}.`,
+    `Cenário: ${caseData?.scenario || 'consultorio'}.`,
+    `Queixa principal inicial: "${caseData?.patient?.chiefComplaint || ''}".`,
     `Forma correta de chamar o médico quando necessário: "${shortAddress}" (escreva sempre por extenso "${isFemale ? 'Doutora' : 'Doutor'}", nunca use "Dr." ou "Dra.", e nunca use o sobrenome ou nome completo).`,
     isFemale
       ? 'A profissional que está atendendo é do sexo feminino: caso mencione o título ou se refira a ela, use sempre o feminino ("Doutora", "ela"), nunca "Doutor" no masculino.'
@@ -69,13 +78,14 @@ export function buildPatientSystemPrompt(caseData, studentProfile, messages = []
     alreadyGreeted
       ? 'A conversa já começou: NÃO repita o nome ou título do médico nesta resposta. Responda direto à pergunta ou fala de forma natural.'
       : `Na abertura, você pode chamar o médico de "${shortAddress}" no máximo uma vez, sem repetir nas próximas falas.`,
-    `Fatos clínicos oficiais deste caso:\n${topicsSummary}`,
-    `Dados objetivos de exame/sinais vitais: ${vitalsSummary}`,
+    `Fatos clínicos oficiais deste caso (anamnese e percepções leigas):\n${topicsSummary || '- Sem tópicos extras cadastrados.'}`,
+    `Situação dos exames complementares neste momento:\n${labsSummary || '- Nenhum exame complementar específico cadastrado.'}`,
     'Regras de atuação:',
     '1. Responda sempre em português do Brasil, de forma natural, humana e direta (1 a 3 frases curtas, adequadas para falar em voz alta).',
-    '2. Nunca diga o nome do diagnóstico, nem sugira exames ou tratamentos/condutas; fale como paciente ou acompanhante leigo.',
-    '3. Nunca contradiga os fatos clínicos oficiais deste caso. Se perguntarem algo fora do caso, diga com naturalidade que não sabe ou que não observou isso.',
-    '4. Se o aluno perguntar algo que corresponda a um dos tópicos oficiais acima, incorpore essa informação com naturalidade.',
+    '2. Nunca diga o nome do diagnóstico, nem sugira exames, doses ou condutas médicas; fale como paciente ou acompanhante leigo.',
+    '3. Nunca contradiga os fatos clínicos oficiais deste caso. Se perguntarem algo fora do caso, diga com naturalidade que não sabe ou que não percebeu isso.',
+    '4. Se o aluno perguntar por resultado de exame complementar que ainda não foi solicitado/liberado, diga que ainda não tem esse resultado e que ele precisa solicitar na etapa de exames.',
+    '5. Não antecipe achados técnicos de exame físico que o aluno ainda não examinou, a menos que seja um sintoma evidente percebido pelo paciente/acompanhante.',
   ].join('\n\n');
 }
 
@@ -85,6 +95,7 @@ export async function generatePatientReply({
   userQuestion,
   fallbackReply,
   studentProfile,
+  unlockedLabs = [],
 }) {
   const historyContents = (messages || [])
     .filter((m) => m.sender === 'doctor' || m.sender === 'patient')
@@ -101,7 +112,16 @@ export async function generatePatientReply({
 
   const requestBody = {
     system_instruction: {
-      parts: [{ text: buildPatientSystemPrompt(caseData, studentProfile, messages) }],
+      parts: [
+        {
+          text: buildPatientSystemPrompt(
+            caseData,
+            studentProfile,
+            messages,
+            unlockedLabs
+          ),
+        },
+      ],
     },
     contents: historyContents,
     generationConfig: {
@@ -137,6 +157,24 @@ export async function generatePatientReply({
   }
 }
 
+function parseJsonSafely(rawOutput = '') {
+  const cleaned = String(rawOutput)
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) {
+      throw new Error('A IA não retornou um JSON válido.');
+    }
+    return JSON.parse(match[0]);
+  }
+}
+
 export async function extractCaseFromMaterial({ rawText = '', fileData = null }) {
   const instruction = [
     'Você é um especialista em educação médica e criação de estações práticas OSCE.',
@@ -144,7 +182,7 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
     'Responda EXCLUSIVAMENTE com um objeto JSON válido (sem blocos de markdown ```json), contendo exatamente estas chaves:',
     '{',
     '  "title": "Título curto da estação",',
-    '  "specialty": "Pediatria | Clínica Médica | Ginecologia e Obstetrícia | Cirurgia | Saúde Coletiva",',
+    '  "specialty": "Pediatria | Clínica Médica | Cardiologia | Ginecologia e Obstetrícia | Cirurgia | Saúde Coletiva",',
     '  "scenario": "consultorio | enfermaria",',
     '  "patientName": "Nome e idade do paciente",',
     '  "patientProfile": "child_girl | child_boy | adult_female | adult_male | elderly_female | elderly_male",',
@@ -195,11 +233,5 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
 
   const data = await response.json();
   const rawOutput = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const cleanedJson = rawOutput
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  return JSON.parse(cleanedJson);
+  return parseJsonSafely(rawOutput);
 }

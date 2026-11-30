@@ -9,12 +9,35 @@ import { db } from './firebaseClient.js';
 import { INITIAL_CASES } from '../data/initialCases.js';
 
 const COLLECTION_NAME = 'osce_cases';
+const FALLBACK_STORAGE_KEY = 'osce_firestore_fallback_cases_v1';
+
+const SAFE_INITIAL_CASES = Array.isArray(INITIAL_CASES) ? INITIAL_CASES : [];
+
+function readFallbackCases() {
+  try {
+    const raw = localStorage.getItem(FALLBACK_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFallbackCases(cases) {
+  try {
+    localStorage.setItem(FALLBACK_STORAGE_KEY, JSON.stringify(cases));
+  } catch (err) {
+    console.warn('[casesService fallback write]', err);
+  }
+}
 
 function mergeCasesWithInitial(firestoreCases = []) {
   const map = new Map();
 
-  for (const baseCase of INITIAL_CASES) {
-    map.set(baseCase.id, baseCase);
+  for (const baseCase of SAFE_INITIAL_CASES) {
+    if (baseCase?.id) {
+      map.set(baseCase.id, baseCase);
+    }
   }
 
   for (const remoteCase of firestoreCases) {
@@ -27,8 +50,10 @@ function mergeCasesWithInitial(firestoreCases = []) {
 }
 
 export function subscribeToCases(onUpdate) {
+  const fallbackList = readFallbackCases();
+
   if (!db) {
-    onUpdate(INITIAL_CASES);
+    onUpdate(mergeCasesWithInitial(fallbackList));
     return () => {};
   }
 
@@ -44,23 +69,24 @@ export function subscribeToCases(onUpdate) {
             ...docSnap.data(),
           });
         });
+        writeFallbackCases(remoteList);
         onUpdate(mergeCasesWithInitial(remoteList));
       },
       (error) => {
         console.warn('[Firestore subscribeToCases]', error);
-        onUpdate(INITIAL_CASES);
+        onUpdate(mergeCasesWithInitial(readFallbackCases()));
       }
     );
   } catch (err) {
     console.warn('[Firestore subscribeToCases init]', err);
-    onUpdate(INITIAL_CASES);
+    onUpdate(mergeCasesWithInitial(fallbackList));
     return () => {};
   }
 }
 
 export async function saveCaseToFirestore(caseObj, authorEmail = '') {
   const cleanId =
-    caseObj.id ||
+    caseObj?.id ||
     `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   const payload = {
@@ -69,6 +95,9 @@ export async function saveCaseToFirestore(caseObj, authorEmail = '') {
     updatedAt: Date.now(),
     updatedBy: authorEmail || '',
   };
+
+  const currentFallback = readFallbackCases().filter((item) => item.id !== cleanId);
+  writeFallbackCases([payload, ...currentFallback]);
 
   if (!db) {
     return payload;
@@ -81,6 +110,10 @@ export async function saveCaseToFirestore(caseObj, authorEmail = '') {
 
 export async function deleteCaseFromFirestore(caseId) {
   if (!caseId) return;
+
+  const filtered = readFallbackCases().filter((item) => item.id !== caseId);
+  writeFallbackCases(filtered);
+
   if (!db) return;
 
   const docRef = doc(db, COLLECTION_NAME, caseId);
