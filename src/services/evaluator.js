@@ -1,68 +1,57 @@
-/**
- * Motor de correção automática no padrão OSCE UniRV/FAMEF (0 a 30 pontos)
- */
 export function evaluateStation(caseData, sessionState) {
-  let totalScore = 0;
-  const maxScore = 30;
-  const results = [];
+  const checklist = caseData?.checklist || [];
+  const actions = sessionState?.actions || {};
+  const askedTopics = sessionState?.askedTopics || [];
+  const doneExams = sessionState?.doneExams || [];
+  const doneLabs = sessionState?.doneLabs || [];
+  const selectedDiagnosis = sessionState?.selectedDiagnosis || '';
+  const selectedManagement = sessionState?.selectedManagement || [];
 
-  for (const item of caseData.checklist) {
-    let passed = false;
+  let score = 0;
+  let maxPoints = 0;
 
-    // 1. Ações básicas (apresentação, lavar mãos, postura)
+  const items = checklist.map((item) => {
+    const pts = Number(item.points) || 0;
+    maxPoints += pts;
+
+    let earned = false;
+
     if (item.autoKey) {
-      passed = Boolean(sessionState.actions[item.autoKey]);
+      earned = Boolean(actions[item.autoKey]);
+    } else if (item.topicId) {
+      earned = askedTopics.includes(item.topicId);
+    } else if (item.examId) {
+      earned = doneExams.includes(item.examId);
+    } else if (item.labId) {
+      earned = doneLabs.includes(item.labId);
+    } else if (item.diagMatch) {
+      earned = selectedDiagnosis === item.diagMatch;
+    } else if (item.mgmtId) {
+      const hasRequiredMgmt = selectedManagement.includes(item.mgmtId);
+      const hasForbiddenMgmt = Array.isArray(item.forbidMgmtIds)
+        ? item.forbidMgmtIds.some((forbiddenId) =>
+            selectedManagement.includes(forbiddenId)
+          )
+        : false;
+      earned = hasRequiredMgmt && !hasForbiddenMgmt;
     }
 
-    // 2. Tópico de anamnese abordado
-    if (item.topicId) {
-      passed = sessionState.askedTopics.includes(item.topicId);
+    if (earned) {
+      score += pts;
     }
 
-    // 3. Exame físico solicitado
-    if (item.examId) {
-      passed = sessionState.doneExams.includes(item.examId);
-    }
-
-    // 4. Exame complementar solicitado
-    if (item.labId) {
-      passed = sessionState.doneLabs.includes(item.labId);
-    }
-
-    // 5. Critério negativo: NÃO pedir exame desnecessário
-    if (item.avoidLabId) {
-      passed = !sessionState.doneLabs.includes(item.avoidLabId);
-    }
-
-    // 6. Diagnóstico fechado
-    if (item.diagMatch) {
-      const chosen = (sessionState.selectedDiagnosis || '').toLowerCase();
-      passed = chosen.includes(item.diagMatch.toLowerCase());
-    }
-
-    // 7. Manejo / Conduta (com verificação de condutas proibidas)
-    if (item.mgmtId) {
-      const hasRequired = sessionState.selectedManagement.includes(item.mgmtId);
-      const hasForbidden = (item.forbidMgmtIds || []).some((badId) =>
-        sessionState.selectedManagement.includes(badId)
-      );
-      passed = hasRequired && !hasForbidden;
-    }
-
-    const earned = passed ? item.points : 0;
-    totalScore += earned;
-
-    results.push({
-      ...item,
-      passed,
+    return {
+      id: item.id,
+      block: item.block || 'Avaliação',
+      label: item.label,
+      points: pts,
       earned,
-    });
-  }
+    };
+  });
 
   return {
-    totalScore: Number(totalScore.toFixed(1)),
-    maxScore,
-    percentage: Math.round((totalScore / maxScore) * 100),
-    results,
+    score,
+    maxPoints,
+    items,
   };
 }

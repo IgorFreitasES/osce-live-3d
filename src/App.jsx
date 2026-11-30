@@ -12,7 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import { INITIAL_CASES } from './data/initialCases.js';
-import { auth } from './services/firebaseClient.js';
+import { auth, subscribeToAuthUser } from './services/firebaseClient.js';
 import {
   deleteCaseFromFirestore,
   saveCaseToFirestore,
@@ -105,6 +105,19 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    const unsubscribeAuth = subscribeToAuthUser((user) => {
+      if (user) {
+        setProfessorUser(user);
+        setSessionRole((prev) => (prev === null ? 'professor' : prev));
+      } else if (sessionRole === 'professor') {
+        setProfessorUser(null);
+        setSessionRole(null);
+      }
+    });
+    return () => unsubscribeAuth();
+  }, [sessionRole]);
 
   useEffect(() => {
     if (cases.length > 0 && !cases.some((c) => c.id === selectedCaseId)) {
@@ -219,14 +232,33 @@ export default function App() {
   };
 
   const handleBackToCases = () => {
-    if (stationStarted) return;
     speechService.stop();
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
+    setStationStarted(false);
     setEvaluation(null);
+    setStudentStep('cases');
+  };
+
+  const handleCancelStation = () => {
+    speechService.stop();
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
+    setStationStarted(false);
+    setEvaluation(null);
+    setMessages([]);
+    setSessionState(createEmptySession());
+    setTimeLeft(activeCase.durationSeconds);
     setStudentStep('cases');
   };
 
   const handleFinalizeEvaluation = () => {
     speechService.stop();
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
     setEvaluation(null);
     setStationStarted(false);
     setStudentStep('cases');
@@ -241,12 +273,17 @@ export default function App() {
 
   const handleLogout = async () => {
     speechService.stop();
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
     setStationStarted(false);
     setEvaluation(null);
+    setMessages([]);
+    setSessionState(createEmptySession());
     setStudentStep('cases');
     setProfessorView('list');
     setEditingCase(null);
-    if (sessionRole === 'professor' && auth) {
+    if (auth?.currentUser) {
       try {
         await signOut(auth);
       } catch (err) {
@@ -365,6 +402,9 @@ export default function App() {
 
   const handleFinishStation = () => {
     speechService.stop();
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
     setStationStarted(false);
     const result = evaluateStation(activeCase, sessionState);
     setEvaluation(result);
@@ -640,6 +680,7 @@ export default function App() {
         onToggleVoice={handleToggleVoice}
         studentProfile={studentProfile}
         onBackToCases={handleBackToCases}
+        onCancelStation={handleCancelStation}
         onLogout={handleLogout}
       />
 

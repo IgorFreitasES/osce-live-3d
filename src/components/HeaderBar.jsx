@@ -1,5 +1,11 @@
 import React from 'react';
-import { Clock, Layers, LogOut, Stethoscope, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Clock, LogOut, Volume2, VolumeX, XCircle } from 'lucide-react';
+
+function formatTime(seconds) {
+  const mins = Math.floor(Math.max(0, seconds) / 60);
+  const secs = Math.max(0, seconds) % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export default function HeaderBar({
   timeLeft,
@@ -8,85 +14,90 @@ export default function HeaderBar({
   onToggleVoice,
   studentProfile,
   onBackToCases,
+  onCancelStation,
   onLogout,
 }) {
-  const minutes = String(Math.floor(timeLeft / 60)).padStart(2, '0');
-  const seconds = String(timeLeft % 60).padStart(2, '0');
-  const isCritical = stationStarted && timeLeft <= 60;
-
-  const doctorLabel = studentProfile?.name
+  const isLowTime = stationStarted && timeLeft <= 60;
+  const formattedName = studentProfile?.name
     ? `${studentProfile.titleStyle || 'Dr.'} ${studentProfile.name}`
-    : 'Estudante';
+    : '';
 
   return (
-    <header className="min-h-16 px-3 sm:px-4 lg:px-6 py-2 border-b border-slate-800 bg-slate-950/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
-      {/* Logo + Perfil do Estudante */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
-          <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
-        </div>
-        <div>
-          <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-none">
-            OSCE <span className="text-cyan-400">Live!</span> 3D
-          </h1>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate max-w-44 sm:max-w-60">
-            {doctorLabel}
-          </p>
+    <header className="min-h-16 px-3 sm:px-4 lg:px-6 py-2 bg-slate-950/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        {onBackToCases && !stationStarted && (
+          <button
+            type="button"
+            onClick={onBackToCases}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Casos</span>
+          </button>
+        )}
+
+        {stationStarted && onCancelStation && (
+          <button
+            type="button"
+            onClick={onCancelStation}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/60 border border-amber-500/40 text-xs font-semibold text-amber-200 transition cursor-pointer shrink-0"
+          >
+            <XCircle className="w-3.5 h-3.5" />
+            <span>Cancelar Estação</span>
+          </button>
+        )}
+
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span className="font-bold tracking-tight text-xs sm:text-sm lg:text-base text-white truncate">
+            Simulador OSCE 3D
+          </span>
+          {formattedName && (
+            <span className="hidden md:inline-block text-xs text-slate-400 truncate">
+              • {formattedName}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Controles Direitos */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-        {/* Voltar para seleção de casos */}
-        <button
-          type="button"
-          onClick={onBackToCases}
-          disabled={stationStarted}
-          title="Escolher outro caso clínico"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
-        >
-          <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span className="hidden sm:inline">Casos</span>
-        </button>
-
-        {/* Cronômetro */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         <div
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-mono-code text-xs sm:text-sm font-semibold ${
-            isCritical
-              ? 'bg-rose-500/20 border-rose-500 text-rose-300 animate-pulse'
-              : 'bg-slate-900 border-slate-800 text-cyan-300'
+          className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg font-mono text-xs sm:text-sm font-bold border ${
+            isLowTime
+              ? 'bg-rose-950/80 border-rose-500/50 text-rose-300 animate-pulse'
+              : 'bg-slate-900 border-slate-700 text-cyan-300'
           }`}
         >
-          <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span>
-            {minutes}:{seconds}
-          </span>
+          <Clock className="w-4 h-4" />
+          <span>{formatTime(timeLeft)}</span>
         </div>
 
-        {/* Toggle Voz PT-BR */}
         <button
           type="button"
           onClick={onToggleVoice}
-          title="Ativar ou desativar voz sintetizada do paciente"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
-            voiceEnabled
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-              : 'bg-slate-900 border-slate-800 text-slate-400'
-          }`}
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+          title={voiceEnabled ? 'Desativar voz do paciente' : 'Ativar voz do paciente'}
         >
-          {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          <span className="hidden sm:inline">{voiceEnabled ? 'Voz ON' : 'Voz OFF'}</span>
+          {voiceEnabled ? (
+            <>
+              <Volume2 className="w-4 h-4 text-cyan-400" />
+              <span className="hidden sm:inline">Voz Ligada</span>
+            </>
+          ) : (
+            <>
+              <VolumeX className="w-4 h-4 text-slate-400" />
+              <span className="hidden sm:inline">Voz Off</span>
+            </>
+          )}
         </button>
 
-        {/* Sair / Voltar ao Login */}
         <button
           type="button"
           onClick={onLogout}
-          disabled={stationStarted}
-          title="Sair para a tela de login"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/40 text-xs font-semibold text-slate-200 hover:text-rose-200 transition cursor-pointer"
+          title="Sair para a tela inicial"
         >
-          <LogOut className="w-4 h-4 text-slate-300 shrink-0" />
+          <LogOut className="w-4 h-4" />
           <span className="hidden sm:inline">Sair</span>
         </button>
       </div>
