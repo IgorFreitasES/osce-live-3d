@@ -11,7 +11,10 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { INITIAL_CASES } from './data/initialCases.js';
+import {
+  buildCasesForDoctorGender,
+  INITIAL_CASES,
+} from './data/initialCases.js';
 import { auth, subscribeToAuthUser } from './services/firebaseClient.js';
 import {
   deleteCaseFromFirestore,
@@ -48,6 +51,56 @@ const createEmptySession = () => ({
   selectedManagement: [],
 });
 
+function resolveDoctorGender(profile) {
+  if (
+    profile?.avatarGender === 'female' ||
+    profile?.titleStyle === 'Dra.' ||
+    profile?.gender === 'female'
+  ) {
+    return 'female';
+  }
+  return 'male';
+}
+
+function applyDoctorSalutationToCases(rawCases, doctorGender) {
+  const defaultMap = new Map(
+    buildCasesForDoctorGender(doctorGender).map((item) => [item.id, item])
+  );
+  const targetSalutation = doctorGender === 'female' ? 'Doutora' : 'Doutor';
+
+  return rawCases.map((item) => {
+    const templateMatch = defaultMap.get(item.id);
+    if (templateMatch && !item.isCustomCase) {
+      return {
+        ...templateMatch,
+        ...item,
+        patient: {
+          ...templateMatch.patient,
+          ...item.patient,
+          chiefComplaint: templateMatch.patient.chiefComplaint,
+        },
+        doctorGender,
+      };
+    }
+
+    const updatedComplaint = item.patient?.chiefComplaint
+      ? item.patient.chiefComplaint.replace(
+          /\b(Doutor|Doutora|Dr\.|Dra\.)\b/gi,
+          targetSalutation
+        )
+      : item.patient?.chiefComplaint;
+
+    return {
+      ...item,
+      patient: {
+        ...item.patient,
+        chiefComplaint: updatedComplaint,
+      },
+      doctorGender,
+    };
+  });
+}
+
 export default function App() {
   const [sessionRole, setSessionRole] = useState(null); // null | 'student' | 'professor'
   const [studentStep, setStudentStep] = useState('cases'); // 'cases' | 'simulation'
@@ -74,7 +127,18 @@ export default function App() {
     }
   });
 
-  const [cases, setCases] = useState(INITIAL_CASES);
+  const doctorGender = useMemo(
+    () => resolveDoctorGender(studentProfile),
+    [studentProfile]
+  );
+  const doctorSalutation = doctorGender === 'female' ? 'Doutora' : 'Doutor';
+
+  const [rawCases, setRawCases] = useState(INITIAL_CASES);
+  const cases = useMemo(
+    () => applyDoctorSalutationToCases(rawCases, doctorGender),
+    [rawCases, doctorGender]
+  );
+
   const [selectedCaseId, setSelectedCaseId] = useState(INITIAL_CASES[0].id);
 
   const activeCase = cases.find((c) => c.id === selectedCaseId) || cases[0];
@@ -101,7 +165,9 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribeToCases((loadedCases) => {
-      setCases(loadedCases);
+      if (Array.isArray(loadedCases) && loadedCases.length > 0) {
+        setRawCases(loadedCases);
+      }
     });
     return () => unsubscribe();
   }, []);
@@ -215,9 +281,15 @@ export default function App() {
   }, [sessionRole, studentStep, stationStarted, timeLeft, evaluation]);
 
   const handleEnterStudent = (profile) => {
-    setStudentProfile(profile);
+    const normalizedProfile = {
+      ...profile,
+      avatarGender: resolveDoctorGender(profile),
+      titleStyle:
+        resolveDoctorGender(profile) === 'female' ? 'Dra.' : 'Dr.',
+    };
+    setStudentProfile(normalizedProfile);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('osce_student_profile', JSON.stringify(profile));
+      localStorage.setItem('osce_student_profile', JSON.stringify(normalizedProfile));
     }
     setProfessorUser(null);
     setStudentStep('cases');
@@ -306,9 +378,14 @@ export default function App() {
     setSessionState(createEmptySession());
     setTimeLeft(activeCase.durationSeconds);
 
+    const complaintText = activeCase.patient.chiefComplaint.replace(
+      /\b(Doutor|Doutora|Dr\.|Dra\.)\b/gi,
+      doctorSalutation
+    );
+
     const introMsg = {
       sender: 'patient',
-      text: activeCase.patient.chiefComplaint,
+      text: complaintText,
     };
     setMessages([
       {
@@ -320,7 +397,10 @@ export default function App() {
       introMsg,
     ]);
 
-    speechService.speak(activeCase.patient.chiefComplaint, activeCase);
+    speechService.speak(complaintText, {
+      ...activeCase,
+      doctorGender,
+    });
   };
 
   const handleSendFreeQuestion = async (text) => {
@@ -333,7 +413,7 @@ export default function App() {
 
     const localFallback = matchedTopic
       ? matchedTopic.response
-      : 'Não saberia dizer com certeza sobre isso.';
+      : `Não saberia dizer com certeza sobre isso, ${doctorSalutation.toLowerCase()}.`;
 
     setSessionState((prev) => ({
       ...prev,
@@ -351,15 +431,32 @@ export default function App() {
     setMessages((prev) => [...prev, { sender: 'doctor', text }]);
 
     const { text: reply } = await generatePatientReply({
-      caseData: activeCase,
+      caseData: {
+        ...activeCase,
+        doctorGender,
+        doctorSalutation,
+      },
       messages,
       userQuestion: text,
       fallbackReply: localFallback,
-      studentProfile,
+      studentProfile: {
+        ...studentProfile,
+        avatarGender: doctorGender,
+        titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+        doctorSalutation,
+      },
     });
 
-    setMessages((prev) => [...prev, { sender: 'patient', text: reply }]);
-    speechService.speak(reply, activeCase);
+    const sanitizedReply = reply.replace(
+      /\b(Doutor|Dr\.)\b/g,
+      doctorGender === 'female' ? 'Doutora' : 'Doutor'
+    );
+
+    setMessages((prev) => [...prev, { sender: 'patient', text: sanitizedReply }]);
+    speechService.speak(sanitizedReply, {
+      ...activeCase,
+      doctorGender,
+    });
   };
 
   const handleDoPhysicalExam = (exam) => {
@@ -414,7 +511,7 @@ export default function App() {
     try {
       setSavingCase(true);
       const savedCase = await saveCaseToFirestore(newCase, professorUser?.email || '');
-      setCases((prev) => {
+      setRawCases((prev) => {
         const exists = prev.some((c) => c.id === savedCase.id);
         return exists
           ? prev.map((c) => (c.id === savedCase.id ? savedCase : c))
@@ -439,9 +536,9 @@ export default function App() {
     try {
       setDeletingCaseId(caseItem.id);
       await deleteCaseFromFirestore(caseItem.id);
-      setCases((prev) => prev.filter((c) => c.id !== caseItem.id));
+      setRawCases((prev) => prev.filter((c) => c.id !== caseItem.id));
       if (selectedCaseId === caseItem.id) {
-        const remaining = cases.filter((c) => c.id !== caseItem.id);
+        const remaining = rawCases.filter((c) => c.id !== caseItem.id);
         setSelectedCaseId(remaining[0]?.id || INITIAL_CASES[0].id);
       }
     } finally {
@@ -659,7 +756,11 @@ export default function App() {
     return (
       <CaseSelectionScreen
         cases={cases}
-        studentProfile={studentProfile}
+        studentProfile={{
+          ...studentProfile,
+          avatarGender: doctorGender,
+          titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+        }}
         onSelectCase={handleSelectCaseFromList}
         onBackToLogin={handleLogout}
       />
@@ -668,7 +769,8 @@ export default function App() {
 
   const sceneCaseData = {
     ...activeCase,
-    doctorGender: studentProfile.avatarGender,
+    doctorGender,
+    doctorSalutation,
   };
 
   return (
@@ -678,7 +780,11 @@ export default function App() {
         stationStarted={stationStarted}
         voiceEnabled={voiceEnabled}
         onToggleVoice={handleToggleVoice}
-        studentProfile={studentProfile}
+        studentProfile={{
+          ...studentProfile,
+          avatarGender: doctorGender,
+          titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+        }}
         onBackToCases={handleBackToCases}
         onCancelStation={handleCancelStation}
         onLogout={handleLogout}
@@ -718,7 +824,7 @@ export default function App() {
 
         <div className="lg:col-span-5 lg:h-full lg:min-h-0 flex flex-col">
           <ClinicalPanel
-            caseData={activeCase}
+            caseData={sceneCaseData}
             stationStarted={stationStarted}
             isSpeaking={isSpeaking}
             mic={mic}
@@ -740,7 +846,7 @@ export default function App() {
 
       <EvaluationModal
         evaluation={evaluation}
-        caseData={activeCase}
+        caseData={sceneCaseData}
         onRestart={handleStartStation}
         onFinalize={handleFinalizeEvaluation}
       />

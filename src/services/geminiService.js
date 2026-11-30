@@ -4,8 +4,17 @@
  */
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
 
-function getShortDoctorAddress(studentProfile) {
-  const isFemale = studentProfile?.titleStyle === 'Dra.';
+function resolveIsFemaleDoctor(studentProfile, caseData = null) {
+  return (
+    studentProfile?.titleStyle === 'Dra.' ||
+    studentProfile?.avatarGender === 'female' ||
+    studentProfile?.gender === 'female' ||
+    caseData?.doctorGender === 'female'
+  );
+}
+
+function getShortDoctorAddress(studentProfile, caseData = null) {
+  const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
   const titleWord = isFemale ? 'Doutora' : 'Doutor';
   const rawName = String(studentProfile?.name || '').trim();
   const firstName = rawName ? rawName.split(/\s+/)[0] : '';
@@ -41,7 +50,8 @@ export function buildPatientSystemPrompt(caseData, studentProfile, messages = []
     ? `PA: ${caseData.vitals.pa}, FC: ${caseData.vitals.fc}, FR: ${caseData.vitals.fr}, Temp: ${caseData.vitals.temp}, SpO2: ${caseData.vitals.spo2}. Achados: ${caseData.vitals.hydration}`
     : 'Sinais vitais só devem ser revelados quando o médico realizar o exame físico.';
 
-  const shortAddress = getShortDoctorAddress(studentProfile);
+  const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
+  const shortAddress = getShortDoctorAddress(studentProfile, caseData);
   const alreadyGreeted = (messages || []).some((m) => m.sender === 'patient');
 
   const speakerPersona = caseData.patient.accompaniedBy
@@ -52,7 +62,10 @@ export function buildPatientSystemPrompt(caseData, studentProfile, messages = []
     `Você está interpretando ${speakerPersona} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
     `Caso clínico: ${caseData.title}.`,
     `Queixa principal inicial: "${caseData.patient.chiefComplaint}".`,
-    `Forma correta de chamar o médico quando necessário: "${shortAddress}" (escreva sempre por extenso "Doutor" ou "Doutora", nunca use "Dr." ou "Dra.", e nunca use o sobrenome ou nome completo).`,
+    `Forma correta de chamar o médico quando necessário: "${shortAddress}" (escreva sempre por extenso "${isFemale ? 'Doutora' : 'Doutor'}", nunca use "Dr." ou "Dra.", e nunca use o sobrenome ou nome completo).`,
+    isFemale
+      ? 'A profissional que está atendendo é do sexo feminino: caso mencione o título ou se refira a ela, use sempre o feminino ("Doutora", "ela"), nunca "Doutor" no masculino.'
+      : 'O profissional que está atendendo é do sexo masculino: caso mencione o título ou se refira a ele, use sempre o masculino ("Doutor", "ele"), nunca "Doutora" no feminino.',
     alreadyGreeted
       ? 'A conversa já começou: NÃO repita o nome ou título do médico nesta resposta. Responda direto à pergunta ou fala de forma natural.'
       : `Na abertura, você pode chamar o médico de "${shortAddress}" no máximo uma vez, sem repetir nas próximas falas.`,
@@ -112,7 +125,12 @@ export async function generatePatientReply({
     const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     if (!aiText) return { text: fallbackReply, usedAI: false };
 
-    return { text: aiText, usedAI: true };
+    const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
+    const normalizedReply = isFemale
+      ? aiText.replace(/\bDoutor\b/g, 'Doutora').replace(/\bdoutor\b/g, 'doutora')
+      : aiText;
+
+    return { text: normalizedReply, usedAI: true };
   } catch (err) {
     console.warn('[OSCE Proxy] Falha de rede:', err);
     return { text: fallbackReply, usedAI: false };
