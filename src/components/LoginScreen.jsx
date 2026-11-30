@@ -1,11 +1,22 @@
-import React, { useState } from 'react';
-import { signInWithPopup, signOut } from 'firebase/auth';
-import { GraduationCap, LogIn, ShieldCheck, Stethoscope, UserCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
+import {
+  GraduationCap,
+  LogIn,
+  ShieldCheck,
+  Stethoscope,
+  UserCheck,
+} from 'lucide-react';
 import { auth, googleProvider } from '../services/firebaseClient.js';
 import AmbientLoginBackdrop from './AmbientLoginBackdrop.jsx';
 
 const ALLOWED_PROFESSOR_EMAILS = [
-  '3512trindade@gmail.com', // coloque exatamente o e-mail autorizado nas regras do Firestore
+  '3512trindade@gmail.com',
 ];
 
 export default function LoginScreen({
@@ -13,7 +24,7 @@ export default function LoginScreen({
   onEnterStudent,
   onEnterProfessor,
 }) {
-  const [role, setRole] = useState('student'); // 'student' | 'professor'
+  const [role, setRole] = useState('student');
 
   // Estado do Estudante
   const [studentName, setStudentName] = useState(initialStudentProfile?.name || '');
@@ -26,6 +37,48 @@ export default function LoginScreen({
   // Estado do Professor (Google Auth)
   const [authError, setAuthError] = useState('');
   const [loadingAuth, setLoadingAuth] = useState(false);
+
+  // Processa o retorno do login via redirecionamento no telemóvel (iOS/Android)
+  useEffect(() => {
+    if (!auth) return;
+
+    let cancelled = false;
+    setLoadingAuth(true);
+
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (cancelled || !result?.user) return;
+        const userEmail = (result.user.email || '').trim().toLowerCase();
+        const allowedList = ALLOWED_PROFESSOR_EMAILS.map((e) => e.trim().toLowerCase());
+
+        if (!allowedList.includes(userEmail)) {
+          await signOut(auth);
+          if (!cancelled) {
+            setRole('professor');
+            setAuthError('Esta conta Google não possui permissão de Professor/Preceptor.');
+          }
+          return;
+        }
+
+        if (!cancelled) {
+          onEnterProfessor(result.user);
+        }
+      })
+      .catch((err) => {
+        console.warn('[Google Redirect Auth]', err);
+        if (!cancelled) {
+          setRole('professor');
+          setAuthError(`Erro no retorno do Google (${err.code || 'falha de rede'}).`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAuth(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [onEnterProfessor]);
 
   const handleSelectTitle = (nextTitle) => {
     setTitleStyle(nextTitle);
@@ -54,8 +107,19 @@ export default function LoginScreen({
       return;
     }
 
+    const isMobileDevice =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
     try {
       setLoadingAuth(true);
+
+      // No iPhone/Android usa redirecionamento direto para não ser bloqueado
+      if (isMobileDevice) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+
       const result = await signInWithPopup(auth, googleProvider);
       const userEmail = (result.user.email || '').trim().toLowerCase();
       const allowedList = ALLOWED_PROFESSOR_EMAILS.map((e) => e.trim().toLowerCase());
@@ -69,8 +133,15 @@ export default function LoginScreen({
       onEnterProfessor(result.user);
     } catch (err) {
       console.warn('[Google Auth]', err);
+      if (
+        err.code === 'auth/popup-blocked' ||
+        err.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
       if (err.code !== 'auth/popup-closed-by-user') {
-        setAuthError('Não foi possível autenticar com a conta Google.');
+        setAuthError(`Não foi possível autenticar (${err.code || 'erro'}).`);
       }
     } finally {
       setLoadingAuth(false);
