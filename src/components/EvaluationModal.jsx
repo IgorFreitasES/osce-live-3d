@@ -1,90 +1,81 @@
 import React from 'react';
-import { Award, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 
-export default function EvaluationModal({ evaluation, caseData, onRestart }) {
+export default function EvaluationModal({ evaluation, caseData, onRestart, onFinalize }) {
   if (!evaluation) return null;
 
-  const blocks = ['Básico', 'Anamnese', 'Exame Físico', 'Diagnóstico', 'Manejo'];
+  const percentage =
+    evaluation.maxPoints > 0
+      ? Math.round((evaluation.score / evaluation.maxPoints) * 100)
+      : 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-        {/* Cabeçalho da Ficha */}
-        <div className="p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
-              <Award className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white">Ficha de Avaliação OSCE</h2>
-              <p className="text-xs text-slate-400">{caseData.title}</p>
-            </div>
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="w-full max-w-xl rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 space-y-5 shadow-2xl my-auto">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+              Resultado da Estação OSCE
+            </span>
+            <h2 className="text-lg sm:text-xl font-bold text-white mt-0.5">
+              {caseData?.title}
+            </h2>
           </div>
 
-          <div className="text-right">
-            <div className="text-2xl font-bold font-mono-code text-cyan-400">
-              {evaluation.totalScore} <span className="text-sm text-slate-400">/ 30 pts</span>
+          <div className="text-right shrink-0">
+            <div className="text-2xl font-extrabold text-cyan-300">
+              {evaluation.score} / {evaluation.maxPoints}
             </div>
-            <span className="text-xs text-slate-400">Aproveitamento: {evaluation.percentage}%</span>
+            <div className="text-xs text-slate-400">{percentage}% de aproveitamento</div>
           </div>
         </div>
 
-        {/* Checklist Detalhado por Bloco */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {blocks.map((blockName) => {
-            const items = evaluation.results.filter((r) => r.block === blockName);
-            if (items.length === 0) return null;
-
-            const blockEarned = items.reduce((acc, i) => acc + i.earned, 0);
-            const blockTotal = items.reduce((acc, i) => acc + i.points, 0);
-
-            return (
-              <div key={blockName} className="border border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-3.5 py-2 bg-slate-950/80 border-b border-slate-800 flex justify-between text-xs font-bold">
-                  <span className="uppercase tracking-wider text-slate-300">{blockName}</span>
-                  <span className="font-mono-code text-cyan-400">
-                    {blockEarned} / {blockTotal} pts
+        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+          {(evaluation.items || []).map((item, index) => (
+            <div
+              key={item.id || index}
+              className={`p-2.5 rounded-lg border text-xs flex items-start justify-between gap-3 ${
+                item.earned
+                  ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-100'
+                  : 'bg-slate-950/60 border-slate-800 text-slate-300'
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {item.earned ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider opacity-70">
+                    {item.block}
                   </span>
-                </div>
-                <div className="divide-y divide-slate-800/70">
-                  {items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        {item.passed ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                        )}
-                        <span className={item.passed ? 'text-slate-100' : 'text-slate-400'}>
-                          {item.label}
-                        </span>
-                      </div>
-                      <span
-                        className={`font-mono-code font-semibold shrink-0 ${
-                          item.passed ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        +{item.earned}
-                      </span>
-                    </div>
-                  ))}
+                  <span>{item.label}</span>
                 </div>
               </div>
-            );
-          })}
+              <span className="font-bold shrink-0">
+                +{item.earned ? item.points : 0} pts
+              </span>
+            </div>
+          ))}
         </div>
 
-        {/* Rodapé */}
-        <div className="p-4 bg-slate-950 border-t border-slate-800 flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
           <button
+            type="button"
             onClick={onRestart}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-bold text-white transition"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            Refazer ou Escolher Outra Estação
+            <span>Refazer Estação</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onFinalize}
+            className="px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold uppercase tracking-wider text-white transition cursor-pointer"
+          >
+            Finalizar
           </button>
         </div>
       </div>

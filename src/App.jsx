@@ -1,12 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { LogOut, Play } from 'lucide-react';
+import {
+  Building2,
+  Clock,
+  Filter,
+  LogOut,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { INITIAL_CASES } from './data/initialCases.js';
 import { auth } from './services/firebaseClient.js';
-import { subscribeToCases, saveCaseToFirestore } from './services/casesService.js';
+import {
+  deleteCaseFromFirestore,
+  saveCaseToFirestore,
+  subscribeToCases,
+} from './services/casesService.js';
 import { speechService } from './services/speechService.js';
 import { evaluateStation } from './services/evaluator.js';
-import { generatePatientReply } from './services/geminiService.js';
+import {
+  analyzeDoctorSpeechLocal,
+  generatePatientReply,
+} from './services/geminiService.js';
 import LoginScreen from './components/LoginScreen.jsx';
 import CaseSelectionScreen from './components/CaseSelectionScreen.jsx';
 import HeaderBar from './components/HeaderBar.jsx';
@@ -35,6 +52,13 @@ export default function App() {
   const [sessionRole, setSessionRole] = useState(null); // null | 'student' | 'professor'
   const [studentStep, setStudentStep] = useState('cases'); // 'cases' | 'simulation'
   const [professorUser, setProfessorUser] = useState(null);
+
+  // Navegação e filtros do Painel do Professor
+  const [professorView, setProfessorView] = useState('list'); // 'list' | 'form'
+  const [editingCase, setEditingCase] = useState(null);
+  const [profScenarioFilter, setProfScenarioFilter] = useState('all'); // 'all' | 'consultorio' | 'enfermaria'
+  const [profSpecialtyFilter, setProfSpecialtyFilter] = useState('all');
+  const [deletingCaseId, setDeletingCaseId] = useState(null);
 
   const [studentProfile, setStudentProfile] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_STUDENT_PROFILE;
@@ -65,6 +89,11 @@ export default function App() {
     return localStorage.getItem('osce_input_mode') === 'mic' ? 'mic' : 'write';
   });
 
+  const [micMode, setMicMode] = useState(() => {
+    if (typeof window === 'undefined') return 'auto';
+    return localStorage.getItem('osce_mic_mode') === 'manual' ? 'manual' : 'auto';
+  });
+
   const [messages, setMessages] = useState([]);
   const [sessionState, setSessionState] = useState(createEmptySession());
   const [evaluation, setEvaluation] = useState(null);
@@ -83,8 +112,25 @@ export default function App() {
     }
   }, [cases, selectedCaseId]);
 
+  const specialties = useMemo(() => {
+    const set = new Set(cases.map((c) => c.specialty).filter(Boolean));
+    return Array.from(set);
+  }, [cases]);
+
+  const filteredProfessorCases = useMemo(() => {
+    return cases.filter((item) => {
+      const matchScenario =
+        profScenarioFilter === 'all' ||
+        (item.scenario || 'consultorio') === profScenarioFilter;
+      const matchSpecialty =
+        profSpecialtyFilter === 'all' || item.specialty === profSpecialtyFilter;
+      return matchScenario && matchSpecialty;
+    });
+  }, [cases, profScenarioFilter, profSpecialtyFilter]);
+
   const mic = useSpeechRecognition({
     lang: 'pt-BR',
+    micMode,
     disabled:
       sessionRole !== 'student' ||
       studentStep !== 'simulation' ||
@@ -104,6 +150,17 @@ export default function App() {
     }
     if (nextMode === 'write' && mic?.isListening) {
       mic.stopListening();
+    }
+  };
+
+  const handleChangeMicMode = (mode) => {
+    const nextMicMode = mode === 'manual' ? 'manual' : 'auto';
+    if (mic?.isListening) {
+      mic.stopListening();
+    }
+    setMicMode(nextMicMode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('osce_mic_mode', nextMicMode);
     }
   };
 
@@ -168,8 +225,17 @@ export default function App() {
     setStudentStep('cases');
   };
 
+  const handleFinalizeEvaluation = () => {
+    speechService.stop();
+    setEvaluation(null);
+    setStationStarted(false);
+    setStudentStep('cases');
+  };
+
   const handleEnterProfessor = (user) => {
     setProfessorUser(user);
+    setEditingCase(null);
+    setProfessorView('list');
     setSessionRole('professor');
   };
 
@@ -178,6 +244,8 @@ export default function App() {
     setStationStarted(false);
     setEvaluation(null);
     setStudentStep('cases');
+    setProfessorView('list');
+    setEditingCase(null);
     if (sessionRole === 'professor' && auth) {
       try {
         await signOut(auth);
@@ -218,25 +286,10 @@ export default function App() {
     speechService.speak(activeCase.patient.chiefComplaint, activeCase);
   };
 
-  const handleBasicAction = (actionKey, logText) => {
-    const doctorPrefix = studentProfile?.name
-      ? `${studentProfile.titleStyle} ${studentProfile.name}`
-      : studentProfile?.titleStyle || 'Médico(a)';
-
-    const personalizedText =
-      actionKey === 'presented'
-        ? `Olá, eu sou ${doctorPrefix}, responsável pelo atendimento hoje.`
-        : logText;
-
-    setSessionState((prev) => ({
-      ...prev,
-      actions: { ...prev.actions, [actionKey]: true },
-    }));
-    setMessages((prev) => [...prev, { sender: 'doctor', text: personalizedText }]);
-  };
-
   const handleSendFreeQuestion = async (text) => {
     const normalized = text.toLowerCase();
+    const speechAnalysis = analyzeDoctorSpeechLocal(text);
+
     const matchedTopic = activeCase.anamneseTopics.find((t) =>
       t.keywords.some((kw) => normalized.includes(kw))
     );
@@ -245,14 +298,18 @@ export default function App() {
       ? matchedTopic.response
       : 'Não saberia dizer com certeza sobre isso.';
 
-    if (matchedTopic) {
-      setSessionState((prev) => ({
-        ...prev,
-        askedTopics: prev.askedTopics.includes(matchedTopic.id)
-          ? prev.askedTopics
-          : [...prev.askedTopics, matchedTopic.id],
-      }));
-    }
+    setSessionState((prev) => ({
+      ...prev,
+      actions: {
+        ...prev.actions,
+        presented: prev.actions.presented || speechAnalysis.presented,
+        washedHands: prev.actions.washedHands || speechAnalysis.washedHands,
+      },
+      askedTopics:
+        matchedTopic && !prev.askedTopics.includes(matchedTopic.id)
+          ? [...prev.askedTopics, matchedTopic.id]
+          : prev.askedTopics,
+    }));
 
     setMessages((prev) => [...prev, { sender: 'doctor', text }]);
 
@@ -324,8 +381,31 @@ export default function App() {
           : [...prev, savedCase];
       });
       setSelectedCaseId(savedCase.id);
+      setEditingCase(null);
+      setProfessorView('list');
     } finally {
       setSavingCase(false);
+    }
+  };
+
+  const handleDeleteCase = async (caseItem) => {
+    if (!caseItem?.id) return;
+    const confirmed =
+      typeof window === 'undefined'
+        ? true
+        : window.confirm(`Deseja realmente apagar a estação "${caseItem.title}"?`);
+    if (!confirmed) return;
+
+    try {
+      setDeletingCaseId(caseItem.id);
+      await deleteCaseFromFirestore(caseItem.id);
+      setCases((prev) => prev.filter((c) => c.id !== caseItem.id));
+      if (selectedCaseId === caseItem.id) {
+        const remaining = cases.filter((c) => c.id !== caseItem.id);
+        setSelectedCaseId(remaining[0]?.id || INITIAL_CASES[0].id);
+      }
+    } finally {
+      setDeletingCaseId(null);
     }
   };
 
@@ -341,32 +421,195 @@ export default function App() {
 
   if (sessionRole === 'professor') {
     return (
-      <div className="h-dvh w-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
-        <header className="min-h-16 px-4 lg:px-6 py-2.5 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-3 shrink-0">
+      <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
+        <header className="min-h-16 px-4 lg:px-6 py-2.5 border-b border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <h1 className="text-sm sm:text-base font-bold text-white">
               Painel do Professor — Gestão de Casos OSCE
             </h1>
             <p className="text-[11px] text-slate-400">
-              {professorUser?.email || 'Docente autenticado'} • {cases.length} caso(s) disponível(is)
+              {professorUser?.email || 'Docente autenticado'} • {cases.length} caso(s)
+              disponível(is)
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sair</span>
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCase(null);
+                setProfessorView('list');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                professorView === 'list'
+                  ? 'bg-cyan-600 border-cyan-500 text-white'
+                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              Casos ({cases.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCase(null);
+                setProfessorView('form');
+              }}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                professorView === 'form' && !editingCase
+                  ? 'bg-cyan-600 border-cyan-500 text-white'
+                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Novo Caso</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 transition cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sair</span>
+            </button>
+          </div>
         </header>
 
-        <main className="flex-1 min-h-0 overflow-y-auto p-3 lg:p-4">
-          <CaseCreatorModal
-            onSaveCase={handleSaveNewCase}
-            onCancel={handleLogout}
-            saving={savingCase}
-          />
+        <main className="flex-1 p-3 sm:p-5 max-w-5xl w-full mx-auto">
+          {professorView === 'list' ? (
+            <div className="space-y-4">
+              {/* Menu de filtros */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900/90 border border-slate-800 px-4 py-3.5">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200">
+                  <Filter className="w-4 h-4 text-cyan-400" />
+                  <span>Filtrar estações:</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                  <select
+                    value={profScenarioFilter}
+                    onChange={(e) => setProfScenarioFilter(e.target.value)}
+                    className="flex-1 sm:w-44 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  >
+                    <option value="all">Todos os ambientes</option>
+                    <option value="consultorio">Consultório</option>
+                    <option value="enfermaria">Enfermaria</option>
+                  </select>
+
+                  <select
+                    value={profSpecialtyFilter}
+                    onChange={(e) => setProfSpecialtyFilter(e.target.value)}
+                    className="flex-1 sm:w-52 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  >
+                    <option value="all">Todas as especialidades</option>
+                    {specialties.map((spec) => (
+                      <option key={spec} value={spec}>
+                        {spec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Lista de casos com Editar e Apagar */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredProfessorCases.map((item) => {
+                  const isEnfermaria = item.scenario === 'enfermaria';
+                  const durationMin = Math.max(
+                    1,
+                    Math.round((item.durationSeconds || 420) / 60)
+                  );
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-lg"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[11px] font-semibold">
+                            {item.specialty || 'Clínica'}
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              isEnfermaria
+                                ? 'bg-indigo-500/15 border-indigo-500/35 text-indigo-300'
+                                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                            }`}
+                          >
+                            <Building2 className="w-3 h-3" />
+                            {isEnfermaria ? 'Enfermaria' : 'Consultório'}
+                          </span>
+                        </div>
+
+                        <h2 className="text-base sm:text-lg font-bold text-white leading-snug">
+                          {item.title}
+                        </h2>
+
+                        <div className="space-y-1 text-xs text-slate-300">
+                          <p className="flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>
+                              <strong>Paciente:</strong> {item.patient?.name}
+                              {item.patient?.accompaniedBy
+                                ? ` • ${item.patient.accompaniedBy}`
+                                : ''}
+                            </span>
+                          </p>
+                          <p className="flex items-center gap-1.5 text-slate-400">
+                            <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <span>Duração: {durationMin} min</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCase(item);
+                            setProfessorView('form');
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={deletingCaseId === item.id}
+                          onClick={() => handleDeleteCase(item)}
+                          className="py-2 px-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 disabled:opacity-50 text-xs font-semibold text-rose-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{deletingCaseId === item.id ? 'Apagando...' : 'Apagar'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {filteredProfessorCases.length === 0 && (
+                <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-8 text-center text-xs sm:text-sm text-slate-400">
+                  Nenhuma estação encontrada com os filtros selecionados.
+                </div>
+              )}
+            </div>
+          ) : (
+            <CaseCreatorModal
+              initialCase={editingCase}
+              onSaveCase={handleSaveNewCase}
+              onCancel={() => {
+                setEditingCase(null);
+                setProfessorView('list');
+              }}
+              saving={savingCase}
+            />
+          )}
         </main>
       </div>
     );
@@ -389,7 +632,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh lg:h-dvh w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden">
+    <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
       <HeaderBar
         timeLeft={timeLeft}
         stationStarted={stationStarted}
@@ -400,7 +643,7 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 min-h-0 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <main className="flex-1 p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:h-[calc(100dvh-4rem)] lg:min-h-0">
         <div className="lg:col-span-7 h-60 sm:h-72 lg:h-full relative shrink-0">
           <SceneViewport
             caseData={sceneCaseData}
@@ -432,7 +675,7 @@ export default function App() {
           )}
         </div>
 
-        <div className="lg:col-span-5 min-h-0 flex-1 lg:h-full flex flex-col">
+        <div className="lg:col-span-5 lg:h-full lg:min-h-0 flex flex-col">
           <ClinicalPanel
             caseData={activeCase}
             stationStarted={stationStarted}
@@ -440,9 +683,10 @@ export default function App() {
             mic={mic}
             inputMode={inputMode}
             onChangeInputMode={handleChangeInputMode}
+            micMode={micMode}
+            onChangeMicMode={handleChangeMicMode}
             messages={messages}
             sessionState={sessionState}
-            onBasicAction={handleBasicAction}
             onSendFreeQuestion={handleSendFreeQuestion}
             onDoPhysicalExam={handleDoPhysicalExam}
             onDoLabExam={handleDoLabExam}
@@ -457,6 +701,7 @@ export default function App() {
         evaluation={evaluation}
         caseData={activeCase}
         onRestart={handleStartStation}
+        onFinalize={handleFinalizeEvaluation}
       />
     </div>
   );

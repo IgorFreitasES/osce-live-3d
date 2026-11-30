@@ -1,10 +1,38 @@
 /**
- * Serviço de conversa natural do paciente/acompanhante e geração/extração
- * de estações OSCE via Gemini API (Cloudflare Workers Proxy).
+ * Serviço de conversa natural do paciente/acompanhante, análise da fala do médico
+ * e extração automática de estações OSCE via Gemini API (Cloudflare Workers Proxy).
  */
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
 
-export function buildPatientSystemPrompt(caseData, studentProfile) {
+function getShortDoctorAddress(studentProfile) {
+  const isFemale = studentProfile?.titleStyle === 'Dra.';
+  const titleWord = isFemale ? 'Doutora' : 'Doutor';
+  const rawName = String(studentProfile?.name || '').trim();
+  const firstName = rawName ? rawName.split(/\s+/)[0] : '';
+  return firstName ? `${titleWord} ${firstName}` : titleWord;
+}
+
+export function analyzeDoctorSpeechLocal(doctorText) {
+  const norm = String(doctorText || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const presented =
+    /\b(sou|me chamo|meu nome e|ola|bom dia|boa tarde|boa noite)\b/.test(norm) &&
+    /\b(medico|medica|doutor|doutora|estudante|academico|academica|interno|interna|periodo|semestre|medicina|atendimento|consulta)\b/.test(
+      norm
+    );
+
+  const washedHands =
+    /\b(alcool|higieniz|lavei as maos|lavar as maos|limpei as maos|assepsia|antissepsia)\b/.test(
+      norm
+    );
+
+  return { presented, washedHands };
+}
+
+export function buildPatientSystemPrompt(caseData, studentProfile, messages = []) {
   const topicsSummary = (caseData.anamneseTopics || [])
     .map((t) => `- ${t.label}: ${t.response}`)
     .join('\n');
@@ -13,14 +41,8 @@ export function buildPatientSystemPrompt(caseData, studentProfile) {
     ? `PA: ${caseData.vitals.pa}, FC: ${caseData.vitals.fc}, FR: ${caseData.vitals.fr}, Temp: ${caseData.vitals.temp}, SpO2: ${caseData.vitals.spo2}. Achados: ${caseData.vitals.hydration}`
     : 'Sinais vitais só devem ser revelados quando o médico realizar o exame físico.';
 
-  const doctorGreeting = studentProfile?.name
-    ? `${studentProfile.titleStyle || 'Dr.'} ${studentProfile.name}`
-    : studentProfile?.titleStyle || 'Doutor(a)';
-
-  const addressRule =
-    studentProfile?.titleStyle === 'Dra.'
-      ? `O médico que está atendendo você é uma mulher e deve ser chamado(a) de "${doctorGreeting}" (tratamento feminino, ex.: "Doutora", "senhora").`
-      : `O médico que está atendendo você deve ser chamado de "${doctorGreeting}" (tratamento adequado ao perfil informado).`;
+  const shortAddress = getShortDoctorAddress(studentProfile);
+  const alreadyGreeted = (messages || []).some((m) => m.sender === 'patient');
 
   const speakerPersona = caseData.patient.accompaniedBy
     ? `${caseData.patient.accompaniedBy} (acompanhante de ${caseData.patient.name})`
@@ -30,7 +52,10 @@ export function buildPatientSystemPrompt(caseData, studentProfile) {
     `Você está interpretando ${speakerPersona} em uma estação simulada de OSCE na área de ${caseData.specialty}.`,
     `Caso clínico: ${caseData.title}.`,
     `Queixa principal inicial: "${caseData.patient.chiefComplaint}".`,
-    addressRule,
+    `Forma correta de chamar o médico quando necessário: "${shortAddress}" (escreva sempre por extenso "Doutor" ou "Doutora", nunca use "Dr." ou "Dra.", e nunca use o sobrenome ou nome completo).`,
+    alreadyGreeted
+      ? 'A conversa já começou: NÃO repita o nome ou título do médico nesta resposta. Responda direto à pergunta ou fala de forma natural.'
+      : `Na abertura, você pode chamar o médico de "${shortAddress}" no máximo uma vez, sem repetir nas próximas falas.`,
     `Fatos clínicos oficiais deste caso:\n${topicsSummary}`,
     `Dados objetivos de exame/sinais vitais: ${vitalsSummary}`,
     'Regras de atuação:',
@@ -63,7 +88,7 @@ export async function generatePatientReply({
 
   const requestBody = {
     system_instruction: {
-      parts: [{ text: buildPatientSystemPrompt(caseData, studentProfile) }],
+      parts: [{ text: buildPatientSystemPrompt(caseData, studentProfile, messages) }],
     },
     contents: historyContents,
     generationConfig: {

@@ -3,89 +3,86 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
-  serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
 import { db } from './firebaseClient.js';
 import { INITIAL_CASES } from '../data/initialCases.js';
 
-const CASES_COLLECTION = 'osce_cases';
+const COLLECTION_NAME = 'osce_cases';
 
-export function subscribeToCases(onNext, onError) {
+function mergeCasesWithInitial(firestoreCases = []) {
+  const map = new Map();
+
+  for (const baseCase of INITIAL_CASES) {
+    map.set(baseCase.id, baseCase);
+  }
+
+  for (const remoteCase of firestoreCases) {
+    if (remoteCase?.id) {
+      map.set(remoteCase.id, remoteCase);
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+export function subscribeToCases(onUpdate) {
   if (!db) {
-    onNext(INITIAL_CASES);
+    onUpdate(INITIAL_CASES);
     return () => {};
   }
 
-  const colRef = collection(db, CASES_COLLECTION);
-
-  return onSnapshot(
-    colRef,
-    (snapshot) => {
-      if (snapshot.empty) {
-        onNext(INITIAL_CASES);
-        return;
+  try {
+    const colRef = collection(db, COLLECTION_NAME);
+    return onSnapshot(
+      colRef,
+      (snapshot) => {
+        const remoteList = [];
+        snapshot.forEach((docSnap) => {
+          remoteList.push({
+            id: docSnap.id,
+            ...docSnap.data(),
+          });
+        });
+        onUpdate(mergeCasesWithInitial(remoteList));
+      },
+      (error) => {
+        console.warn('[Firestore subscribeToCases]', error);
+        onUpdate(INITIAL_CASES);
       }
-
-      const remoteCases = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }));
-
-      const initialIds = new Set(INITIAL_CASES.map((c) => c.id));
-      const initialFirst = INITIAL_CASES.map(
-        (base) => remoteCases.find((r) => r.id === base.id) || base
-      );
-      const customCases = remoteCases
-        .filter((r) => !initialIds.has(r.id))
-        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-
-      onNext([...initialFirst, ...customCases]);
-    },
-    (err) => {
-      console.warn('[Firestore osce_cases] Erro ao ler casos:', err);
-      onError?.(err);
-      onNext(INITIAL_CASES);
-    }
-  );
+    );
+  } catch (err) {
+    console.warn('[Firestore subscribeToCases init]', err);
+    onUpdate(INITIAL_CASES);
+    return () => {};
+  }
 }
 
-export async function saveCaseToFirestore(caseData, userEmail = '') {
-  const slugBase = caseData.id || caseData.title || `caso-${Date.now()}`;
+export async function saveCaseToFirestore(caseObj, authorEmail = '') {
   const cleanId =
-    String(slugBase)
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || `caso-${Date.now()}`;
+    caseObj.id ||
+    `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  const normalizedCase = {
-    ...caseData,
+  const payload = {
+    ...caseObj,
     id: cleanId,
-    durationSeconds: Number(caseData.durationSeconds) || 420,
-    scenario: caseData.scenario === 'enfermaria' ? 'enfermaria' : 'consultorio',
+    updatedAt: Date.now(),
+    updatedBy: authorEmail || '',
   };
 
   if (!db) {
-    return normalizedCase;
+    return payload;
   }
 
-  await setDoc(
-    doc(db, CASES_COLLECTION, cleanId),
-    {
-      ...normalizedCase,
-      updatedBy: userEmail || null,
-      updatedAt: serverTimestamp(),
-      createdAt: caseData.createdAt || serverTimestamp(),
-    },
-    { merge: true }
-  );
-
-  return normalizedCase;
+  const docRef = doc(db, COLLECTION_NAME, cleanId);
+  await setDoc(docRef, payload, { merge: true });
+  return payload;
 }
 
 export async function deleteCaseFromFirestore(caseId) {
-  if (!db || !caseId) return;
-  await deleteDoc(doc(db, CASES_COLLECTION, caseId));
+  if (!caseId) return;
+  if (!db) return;
+
+  const docRef = doc(db, COLLECTION_NAME, caseId);
+  await deleteDoc(docRef);
 }

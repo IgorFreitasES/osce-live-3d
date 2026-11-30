@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ClipboardCheck,
   FileSearch,
-  HandMetal,
   HeartPulse,
   Keyboard,
   MessageSquare,
@@ -18,9 +17,10 @@ export default function ClinicalPanel({
   mic,
   inputMode = 'write',
   onChangeInputMode,
+  micMode = 'auto',
+  onChangeMicMode,
   messages,
   sessionState,
-  onBasicAction,
   onSendFreeQuestion,
   onDoPhysicalExam,
   onDoLabExam,
@@ -39,35 +39,13 @@ export default function ClinicalPanel({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
-      {/* Barra de Ações Básicas + Chavinha Escrever / Microfone */}
-      <div className="p-2.5 sm:p-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
-            Postura:
-          </span>
+    <div className="min-h-[420px] lg:h-full lg:min-h-0 flex flex-col bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+      {/* Barra Superior: Chavinha Escrever / Microfone */}
+      <div className="p-2.5 sm:p-3 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Atendimento Clínico
+        </span>
 
-          <button
-            type="button"
-            disabled={!stationStarted || sessionState.actions.washedHands}
-            onClick={() =>
-              onBasicAction(
-                'washedHands',
-                '*Higienizei as mãos com álcool 70% antes de examinar.*'
-              )
-            }
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition cursor-pointer ${
-              sessionState.actions.washedHands
-                ? 'bg-slate-800 border-cyan-500/40 text-cyan-200'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 disabled:opacity-40'
-            }`}
-          >
-            <HandMetal className="w-3.5 h-3.5" />
-            <span>Passar álcool</span>
-          </button>
-        </div>
-
-        {/* Chavinha Estável: Escrever <-> Microfone */}
         <div
           role="group"
           aria-label="Modo de entrada: Escrever ou Microfone"
@@ -144,11 +122,7 @@ export default function ClinicalPanel({
       </div>
 
       {/* Conteúdo das Abas */}
-      <div
-        className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 ${
-          activeTab === 'anamnese' ? 'pb-20 sm:pb-3.5' : ''
-        }`}
-      >
+      <div className="flex-1 min-h-[220px] max-h-[45vh] lg:max-h-none overflow-y-auto p-3.5 space-y-3">
         {activeTab === 'anamnese' && (
           <div className="space-y-2.5 pr-1">
             {messages.map((msg, idx) => (
@@ -322,7 +296,7 @@ export default function ClinicalPanel({
 
       {/* Área de Entrada na Anamnese (Escrever ou Microfone) */}
       {activeTab === 'anamnese' && (
-        <div className="fixed bottom-0 inset-x-0 z-30 sm:static p-2.5 border-t border-slate-800 bg-slate-950/95 sm:bg-slate-950/80 backdrop-blur-md sm:backdrop-blur-none shrink-0">
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/90 space-y-2 shrink-0">
           {inputMode === 'write' ? (
             <form onSubmit={handleSubmit} className="flex gap-2">
               <input
@@ -332,7 +306,7 @@ export default function ClinicalPanel({
                 disabled={!stationStarted}
                 placeholder={
                   stationStarted
-                    ? 'Digite sua pergunta...'
+                    ? 'Digite sua fala ou pergunta...'
                     : 'Inicie a estação para conversar...'
                 }
                 className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
@@ -346,53 +320,91 @@ export default function ClinicalPanel({
               </button>
             </form>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1 text-xs">
-                {mic?.error ? (
-                  <span className="text-rose-400 block truncate">{mic.error}</span>
-                ) : isSpeaking ? (
-                  <span className="text-slate-300 block truncate">Falando...</span>
-                ) : mic?.isListening ? (
-                  <span className="text-cyan-300 block truncate">
-                    {mic?.interimTranscript
-                      ? `Ouvindo: "${mic.interimTranscript}"`
-                      : 'Ouvindo...'}
-                  </span>
-                ) : mic?.isSupported ? (
-                  <span className="text-slate-300 block truncate">
-                    Microfone pronto
-                  </span>
-                ) : (
-                  <span className="text-slate-400 block truncate">
-                    Voz indisponível neste navegador; use Escrever
-                  </span>
-                )}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-400 font-medium">Envio por voz:</span>
+                <div
+                  role="group"
+                  aria-label="Modo do microfone: Automático ou Manual"
+                  className="inline-flex rounded-md bg-slate-900 border border-slate-700 p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeMicMode?.('auto')}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
+                      micMode === 'auto'
+                        ? 'bg-cyan-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Automático
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeMicMode?.('manual')}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
+                      micMode === 'manual'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Manual
+                  </button>
+                </div>
               </div>
 
-              {mic?.isSupported && (
-                <button
-                  type="button"
-                  disabled={!stationStarted || isSpeaking}
-                  onClick={mic.toggleListening}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 ${
-                    mic.isListening
-                      ? 'bg-rose-600/30 border-rose-500 text-rose-100 animate-pulse'
-                      : 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white'
-                  }`}
-                >
-                  {mic.isListening ? (
-                    <>
-                      <MicOff className="w-4 h-4" />
-                      <span>Parar</span>
-                    </>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 text-xs">
+                  {mic?.error ? (
+                    <span className="text-rose-400 block truncate">{mic.error}</span>
+                  ) : isSpeaking ? (
+                    <span className="text-slate-300 block truncate">Falando...</span>
+                  ) : mic?.isListening ? (
+                    <span className="text-cyan-300 block truncate">
+                      {mic?.interimTranscript
+                        ? `Ouvindo: "${mic.interimTranscript}"`
+                        : micMode === 'manual'
+                        ? 'Gravando... clique em Parar e enviar quando terminar'
+                        : 'Ouvindo...'}
+                    </span>
+                  ) : mic?.isSupported ? (
+                    <span className="text-slate-300 block truncate">
+                      {micMode === 'manual'
+                        ? 'Manual: clique para iniciar e clique novamente para enviar'
+                        : 'Automático: envia assim que você parar de falar'}
+                    </span>
                   ) : (
-                    <>
-                      <Mic className="w-4 h-4" />
-                      <span>Falar</span>
-                    </>
+                    <span className="text-slate-400 block truncate">
+                      Voz indisponível neste navegador; use Escrever
+                    </span>
                   )}
-                </button>
-              )}
+                </div>
+
+                {mic?.isSupported && (
+                  <button
+                    type="button"
+                    disabled={!stationStarted || isSpeaking}
+                    onClick={mic.toggleListening}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 ${
+                      mic.isListening
+                        ? 'bg-rose-600/30 border-rose-500 text-rose-100 animate-pulse'
+                        : 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white'
+                    }`}
+                  >
+                    {mic.isListening ? (
+                      <>
+                        <MicOff className="w-4 h-4" />
+                        <span>{micMode === 'manual' ? 'Parar e enviar' : 'Parar'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>{micMode === 'manual' ? 'Gravar' : 'Falar'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>

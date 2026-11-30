@@ -32,6 +32,8 @@ const MALE_VOICE_HINTS = [
 
 function cleanTextForSpeech(text) {
   return String(text || '')
+    .replace(/\bDra\.?\b/gi, 'Doutora')
+    .replace(/\bDr\.?\b/gi, 'Doutor')
     .replace(/[*_`#]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();

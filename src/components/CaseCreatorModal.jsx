@@ -1,8 +1,13 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Loader2, Paperclip, Save, Sparkles, X } from 'lucide-react';
 import { extractCaseFromMaterial } from '../services/geminiService.js';
 
-export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false }) {
+export default function CaseCreatorModal({
+  initialCase = null,
+  onSaveCase,
+  onCancel,
+  saving = false,
+}) {
   const [title, setTitle] = useState('');
   const [specialty, setSpecialty] = useState('Pediatria');
   const [scenario, setScenario] = useState('consultorio');
@@ -20,11 +25,68 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
 
   // Estado da caixa de importação inteligente (texto / PDF)
   const [aiSourceText, setAiSourceText] = useState('');
-  const [attachedFile, setAttachedFile] = useState(null); // { name, mimeType, base64 }
+  const [attachedFile, setAttachedFile] = useState(null);
   const [extractingAI, setExtractingAI] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiSuccess, setAiSuccess] = useState('');
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!initialCase) {
+      setTitle('');
+      setSpecialty('Pediatria');
+      setScenario('consultorio');
+      setPatientName('');
+      setPatientProfile('child_girl');
+      setAccompaniedBy('');
+      setCompanionProfile('mother');
+      setChiefComplaint('');
+      setQuestion1('');
+      setAnswer1('');
+      setExamResult('');
+      setCorrectDiag('');
+      setWrongDiag('');
+      setCorrectMgmt('');
+      setAiError('');
+      setAiSuccess('');
+      return;
+    }
+
+    const firstTopic = initialCase.anamneseTopics?.[0];
+    const firstExam = initialCase.physicalExams?.[0];
+    const firstWrongDiag = (initialCase.diagnosisOptions || []).find(
+      (d) => d !== initialCase.expectedDiagnosis
+    );
+    const firstRightMgmt = (initialCase.managementOptions || []).find(
+      (m) => m.id !== 'mgmt_wrong_1'
+    );
+
+    setTitle(initialCase.title || '');
+    setSpecialty(initialCase.specialty || 'Pediatria');
+    setScenario(initialCase.scenario || 'consultorio');
+    setPatientName(initialCase.patient?.name || '');
+    setPatientProfile(
+      initialCase.patient?.profile ||
+        (initialCase.patient?.isChild ? 'child_girl' : 'adult_female')
+    );
+    setAccompaniedBy(initialCase.patient?.accompaniedBy || '');
+    setCompanionProfile(
+      initialCase.patient?.accompaniedBy
+        ? initialCase.patient?.companionProfile && initialCase.patient.companionProfile !== 'none'
+          ? initialCase.patient.companionProfile
+          : 'mother'
+        : 'none'
+    );
+    setChiefComplaint(initialCase.patient?.chiefComplaint || '');
+    setQuestion1(firstTopic?.label || '');
+    setAnswer1(firstTopic?.response || '');
+    setExamResult(firstExam?.result || '');
+    setCorrectDiag(initialCase.expectedDiagnosis || '');
+    setWrongDiag(firstWrongDiag || '');
+    setCorrectMgmt(firstRightMgmt?.label || '');
+    setAiError('');
+    setAiSuccess('');
+  }, [initialCase]);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -87,7 +149,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
       setAiSuccess('Campos preenchidos pela IA! Confira os dados abaixo antes de salvar.');
     } catch (err) {
       console.error('[AI Case Extractor]', err);
-      setAiError('Não foi possível extrair os dados automaticamente. Verifique o arquivo ou tente colar o texto.');
+      setAiError(
+        'Não foi possível extrair os dados automaticamente. Verifique o arquivo ou tente colar o texto.'
+      );
     } finally {
       setExtractingAI(false);
     }
@@ -99,14 +163,49 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
 
     const isChild = patientProfile === 'child_girl' || patientProfile === 'child_boy';
     const hasCompanion = Boolean(accompaniedBy.trim()) && companionProfile !== 'none';
+    const cleanWrongDiag = wrongDiag || 'Diagnóstico diferencial não confirmado';
+    const cleanMgmt = correctMgmt || 'Conduta protocolar de primeira linha';
+    const cleanQuestion = question1 || 'Investigar início e evolução dos sintomas';
+    const cleanAnswer =
+      answer1 || 'Os sintomas começaram há cerca de 48 horas e vieram piorando.';
+    const cleanExam =
+      examResult || 'Sinais vitais aferidos; achados compatíveis com a hipótese clínica.';
 
-    const newCase = {
-      id: `custom-${Date.now()}`,
+    const baseTopics = initialCase?.anamneseTopics?.length
+      ? initialCase.anamneseTopics.map((t, idx) =>
+          idx === 0 ? { ...t, label: cleanQuestion, response: cleanAnswer } : t
+        )
+      : [
+          {
+            id: 'topic_custom_1',
+            label: cleanQuestion,
+            keywords: ['inicio', 'sintoma', 'tempo', 'febre', 'dor', 'como', 'quando'],
+            response: cleanAnswer,
+          },
+        ];
+
+    const baseExams = initialCase?.physicalExams?.length
+      ? initialCase.physicalExams.map((ex, idx) =>
+          idx === 0 ? { ...ex, result: cleanExam } : ex
+        )
+      : [
+          {
+            id: 'exam_custom_1',
+            label: 'Exame Físico Direcionado e Sinais Vitais',
+            timeCost: 20,
+            result: cleanExam,
+          },
+        ];
+
+    const savedCase = {
+      ...(initialCase || {}),
+      id: initialCase?.id || `custom-${Date.now()}`,
       title,
       specialty,
       scenario,
-      durationSeconds: 420,
+      durationSeconds: initialCase?.durationSeconds || 420,
       patient: {
+        ...(initialCase?.patient || {}),
         name: patientName,
         profile: patientProfile,
         isChild,
@@ -118,51 +217,75 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
             : patientProfile === 'child_boy'
             ? '#38bdf8'
             : '#34d399',
-        companionColor: companionProfile === 'father' || companionProfile === 'elderly_male' ? '#60a5fa' : '#c084fc',
+        companionColor:
+          companionProfile === 'father' || companionProfile === 'elderly_male'
+            ? '#60a5fa'
+            : '#c084fc',
         chiefComplaint: chiefComplaint || 'Doutor, vim para avaliação clínica.',
       },
-      anamneseTopics: [
-        {
-          id: 'topic_custom_1',
-          label: question1 || 'Investigar início e evolução dos sintomas',
-          keywords: ['inicio', 'sintoma', 'tempo', 'febre', 'dor', 'como', 'quando'],
-          response: answer1 || 'Os sintomas começaram há cerca de 48 horas e vieram piorando.',
-        },
-      ],
-      physicalExams: [
-        {
-          id: 'exam_custom_1',
-          label: 'Exame Físico Direcionado e Sinais Vitais',
-          timeCost: 20,
-          result: examResult || 'Sinais vitais aferidos; achados compatíveis com a hipótese clínica.',
-        },
-      ],
-      labExams: [],
+      anamneseTopics: baseTopics,
+      physicalExams: baseExams,
+      labExams: initialCase?.labExams || [],
       expectedDiagnosis: correctDiag,
-      diagnosisOptions: [correctDiag, wrongDiag || 'Diagnóstico diferencial não confirmado'],
+      diagnosisOptions: [correctDiag, cleanWrongDiag],
       managementOptions: [
-        { id: 'mgmt_custom_1', label: correctMgmt || 'Conduta protocolar de primeira linha' },
+        { id: 'mgmt_custom_1', label: cleanMgmt },
         { id: 'mgmt_wrong_1', label: 'Conduta expectante sem orientação de retorno' },
       ],
       checklist: [
-        { id: 'c1', block: 'Básico', label: 'Higienizou as mãos com álcool antes de examinar', points: 4, autoKey: 'washedHands' },
-        { id: 'c2', block: 'Anamnese', label: question1 || 'Investigou queixa principal', points: 6, topicId: 'topic_custom_1' },
-        { id: 'c3', block: 'Exame Físico', label: 'Realizou exame físico direcionado', points: 6, examId: 'exam_custom_1' },
-        { id: 'c4', block: 'Diagnóstico', label: `Diagnosticou: ${correctDiag}`, points: 7, diagMatch: correctDiag },
-        { id: 'c5', block: 'Manejo', label: correctMgmt || 'Prescreveu manejo adequado', points: 7, mgmtId: 'mgmt_custom_1', forbidMgmtIds: ['mgmt_wrong_1'] },
+        {
+          id: 'c1',
+          block: 'Básico',
+          label: 'Apresentou-se e higienizou as mãos com álcool',
+          points: 4,
+          autoKey: 'washedHands',
+        },
+        {
+          id: 'c2',
+          block: 'Anamnese',
+          label: cleanQuestion,
+          points: 6,
+          topicId: baseTopics[0]?.id || 'topic_custom_1',
+        },
+        {
+          id: 'c3',
+          block: 'Exame Físico',
+          label: 'Realizou exame físico direcionado',
+          points: 6,
+          examId: baseExams[0]?.id || 'exam_custom_1',
+        },
+        {
+          id: 'c4',
+          block: 'Diagnóstico',
+          label: `Diagnosticou: ${correctDiag}`,
+          points: 7,
+          diagMatch: correctDiag,
+        },
+        {
+          id: 'c5',
+          block: 'Manejo',
+          label: cleanMgmt,
+          points: 7,
+          mgmtId: 'mgmt_custom_1',
+          forbidMgmtIds: ['mgmt_wrong_1'],
+        },
       ],
     };
 
-    onSaveCase(newCase);
+    onSaveCase(savedCase);
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto px-3 sm:px-6 py-4">
+    <div className="w-full py-2">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 max-w-3xl mx-auto space-y-5">
         <div>
-          <h2 className="text-lg font-bold text-white">Cadastrar Nova Estação OSCE (30 Pontos)</h2>
+          <h2 className="text-lg font-bold text-white">
+            {initialCase
+              ? `Editar Estação OSCE — ${initialCase.title}`
+              : 'Cadastrar Nova Estação OSCE (30 Pontos)'}
+          </h2>
           <p className="text-xs text-slate-400">
-            Importe um PDF/texto para a IA preencher automaticamente ou preencha os campos manualmente.
+            Importe um PDF/texto para a IA preencher automaticamente ou edite os campos manualmente.
           </p>
         </div>
 
@@ -171,7 +294,7 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-cyan-300 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
-              Gerar Caso Automaticamente com Gemini (Texto ou PDF)
+              Gerar / Preencher com Gemini (Texto ou PDF)
             </span>
           </div>
 
@@ -282,10 +405,11 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
             </div>
           </div>
 
-          {/* Paciente e Perfil 3D/Voz */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Nome / Idade do Paciente *</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Nome / Idade do Paciente *
+              </label>
               <input
                 required
                 value={patientName}
@@ -295,7 +419,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
               />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Avatar e Voz do Paciente (3D)</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Avatar e Voz do Paciente (3D)
+              </label>
               <select
                 value={patientProfile}
                 onChange={(e) => setPatientProfile(e.target.value)}
@@ -311,10 +437,11 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
             </div>
           </div>
 
-          {/* Acompanhante e Perfil 3D/Voz */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Acompanhante (opcional)</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Acompanhante (opcional)
+              </label>
               <input
                 value={accompaniedBy}
                 onChange={(e) => {
@@ -328,7 +455,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
               />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Avatar e Voz do Acompanhante (3D)</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Avatar e Voz do Acompanhante (3D)
+              </label>
               <select
                 value={companionProfile}
                 onChange={(e) => setCompanionProfile(e.target.value)}
@@ -344,7 +473,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
           </div>
 
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">Queixa Principal (Fala Inicial)</label>
+            <label className="block text-slate-300 font-semibold mb-1">
+              Queixa Principal (Fala Inicial)
+            </label>
             <input
               value={chiefComplaint}
               onChange={(e) => setChiefComplaint(e.target.value)}
@@ -355,7 +486,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Pergunta-chave da Anamnese</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Pergunta-chave da Anamnese
+              </label>
               <input
                 value={question1}
                 onChange={(e) => setQuestion1(e.target.value)}
@@ -364,7 +497,9 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
               />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Resposta do Paciente/Acompanhante</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Resposta do Paciente/Acompanhante
+              </label>
               <input
                 value={answer1}
                 onChange={(e) => setAnswer1(e.target.value)}
@@ -421,7 +556,7 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
               onClick={onCancel}
               className="px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 cursor-pointer"
             >
-              Cancelar
+              {initialCase ? 'Voltar para Lista' : 'Cancelar'}
             </button>
             <button
               type="submit"
@@ -429,7 +564,13 @@ export default function CaseCreatorModal({ onSaveCase, onCancel, saving = false 
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'Salvando...' : 'Salvar Estação'}</span>
+              <span>
+                {saving
+                  ? 'Salvando...'
+                  : initialCase
+                  ? 'Salvar Alterações'
+                  : 'Salvar Estação'}
+              </span>
             </button>
           </div>
         </form>

@@ -3,137 +3,186 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export function useSpeechRecognition({
   lang = 'pt-BR',
   disabled = false,
+  micMode = 'auto', // 'auto' | 'manual'
   onTranscript,
 }) {
-  const recognitionRef = useRef(null);
-  const onTranscriptRef = useRef(onTranscript);
-  const disabledRef = useRef(disabled);
-  const sentFinalInSessionRef = useRef(false);
-
-  const [isSupported, setIsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [error, setError] = useState('');
+
+  const recognitionRef = useRef(null);
+  const finalBufferRef = useRef('');
+  const interimBufferRef = useRef('');
+  const manualStopPendingRef = useRef(false);
+  const sentForCurrentSessionRef = useRef(false);
+  const onTranscriptRef = useRef(onTranscript);
+  const micModeRef = useRef(micMode);
 
   useEffect(() => {
     onTranscriptRef.current = onTranscript;
   }, [onTranscript]);
 
   useEffect(() => {
-    disabledRef.current = disabled;
-  }, [disabled]);
+    micModeRef.current = micMode;
+  }, [micMode]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const SpeechRecognitionClass =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+  const SpeechRecognitionCtor =
+    typeof window !== 'undefined'
+      ? window.SpeechRecognition || window.webkitSpeechRecognition
+      : null;
 
-    if (!SpeechRecognitionClass) {
-      setIsSupported(false);
-      return;
+  const isSupported = Boolean(SpeechRecognitionCtor);
+
+  const flushTranscript = useCallback(() => {
+    if (sentForCurrentSessionRef.current) return;
+    const combined = `${finalBufferRef.current} ${interimBufferRef.current}`
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    finalBufferRef.current = '';
+    interimBufferRef.current = '';
+    setInterimTranscript('');
+
+    if (combined && typeof onTranscriptRef.current === 'function') {
+      sentForCurrentSessionRef.current = true;
+      onTranscriptRef.current(combined);
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    manualStopPendingRef.current = true;
+    const rec = recognitionRef.current;
+    if (rec) {
+      try {
+        rec.stop();
+      } catch {
+        // ignora erro se já estiver parado
+      }
+    }
+    setIsListening(false);
+    // Garante envio imediato ao clicar em parar no modo manual
+    if (micModeRef.current === 'manual') {
+      setTimeout(() => {
+        flushTranscript();
+      }, 60);
+    }
+  }, [flushTranscript]);
+
+  const startListening = useCallback(() => {
+    if (!isSupported || disabled) return;
+
+    setError('');
+    finalBufferRef.current = '';
+    interimBufferRef.current = '';
+    setInterimTranscript('');
+    manualStopPendingRef.current = false;
+    sentForCurrentSessionRef.current = false;
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignora
+      }
     }
 
-    setIsSupported(true);
-    const recognition = new SpeechRecognitionClass();
+    const recognition = new SpeechRecognitionCtor();
     recognition.lang = lang;
+    recognition.continuous = micModeRef.current === 'manual';
     recognition.interimResults = true;
-    recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
-      sentFinalInSessionRef.current = false;
-      setError('');
-      setInterimTranscript('');
       setIsListening(true);
-      console.log('[SpeechRecognition] Escuta iniciada');
     };
 
     recognition.onresult = (event) => {
-      let interim = '';
-      let finalText = '';
+      let interimText = '';
+      let finalChunk = '';
 
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const result = event.results[i];
-        const transcript = result[0]?.transcript || '';
-        if (result.isFinal) {
-          finalText += transcript;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const transcript = res?.[0]?.transcript || '';
+        if (res.isFinal) {
+          finalChunk += ` ${transcript}`;
         } else {
-          interim += transcript;
+          interimText += ` ${transcript}`;
         }
       }
 
-      const cleanedInterim = interim.trim();
-      setInterimTranscript(cleanedInterim);
+      if (finalChunk.trim()) {
+        finalBufferRef.current = `${finalBufferRef.current} ${finalChunk}`
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
 
-      const cleanedFinal = finalText.trim();
-      if (cleanedFinal && !sentFinalInSessionRef.current) {
-        sentFinalInSessionRef.current = true;
+      const cleanInterim = interimText.replace(/\s+/g, ' ').trim();
+      interimBufferRef.current = cleanInterim;
+      setInterimTranscript(
+        `${finalBufferRef.current} ${cleanInterim}`.replace(/\s+/g, ' ').trim()
+      );
+
+      // No modo automático, assim que o resultado final chega, já envia
+      if (micModeRef.current === 'auto' && finalBufferRef.current) {
+        sentForCurrentSessionRef.current = true;
+        const textToSend = finalBufferRef.current;
+        finalBufferRef.current = '';
+        interimBufferRef.current = '';
         setInterimTranscript('');
-        console.log('[SpeechRecognition] Texto final:', cleanedFinal);
+        try {
+          recognition.stop();
+        } catch {
+          // ignora
+        }
+        setIsListening(false);
         if (typeof onTranscriptRef.current === 'function') {
-          onTranscriptRef.current(cleanedFinal);
+          onTranscriptRef.current(textToSend);
         }
       }
     };
 
     recognition.onerror = (event) => {
-      console.warn('[SpeechRecognition] Erro:', event.error);
-      setIsListening(false);
-      setInterimTranscript('');
-      if (event.error === 'not-allowed') {
+      if (event.error === 'no-speech') {
+        if (micModeRef.current === 'manual' && manualStopPendingRef.current) {
+          flushTranscript();
+        }
+      } else if (event.error === 'not-allowed') {
         setError('Permissão de microfone negada no navegador.');
-      } else if (event.error === 'no-speech') {
-        setError('Nenhuma fala detectada. Confira o microfone ativo.');
       } else if (event.error !== 'aborted') {
         setError(`Erro no microfone (${event.error}).`);
       }
+      setIsListening(false);
     };
 
     recognition.onend = () => {
-      console.log('[SpeechRecognition] Escuta encerrada');
       setIsListening(false);
-      setInterimTranscript('');
+      if (micModeRef.current === 'manual') {
+        if (manualStopPendingRef.current) {
+          flushTranscript();
+        } else if (!disabled && !sentForCurrentSessionRef.current) {
+          // Em alguns navegadores o continuous encerra sozinho após pausa longa;
+          // no modo manual, reinicia automaticamente até o usuário clicar em Parar
+          try {
+            recognition.start();
+            setIsListening(true);
+          } catch {
+            flushTranscript();
+          }
+        }
+      } else {
+        flushTranscript();
+      }
     };
 
     recognitionRef.current = recognition;
 
-    return () => {
-      try {
-        recognition.abort();
-      } catch {
-        // Ignora erro ao desmontar
-      }
-    };
-  }, [lang]);
-
-  useEffect(() => {
-    if (disabled && isListening && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // Ignora se já estiver parado
-      }
-    }
-  }, [disabled, isListening]);
-
-  const startListening = useCallback(() => {
-    if (disabledRef.current || !recognitionRef.current || isListening) return;
-    setError('');
     try {
-      recognitionRef.current.start();
+      recognition.start();
     } catch (err) {
-      console.warn('[SpeechRecognition] Falha ao iniciar:', err);
+      console.warn('[SpeechRecognition start]', err);
+      setIsListening(false);
     }
-  }, [isListening]);
-
-  const stopListening = useCallback(() => {
-    if (!recognitionRef.current) return;
-    try {
-      recognitionRef.current.stop();
-    } catch {
-      // Ignora se já estiver parado
-    }
-  }, []);
+  }, [isSupported, disabled, SpeechRecognitionCtor, lang, flushTranscript]);
 
   const toggleListening = useCallback(() => {
     if (isListening) {
@@ -141,7 +190,26 @@ export function useSpeechRecognition({
     } else {
       startListening();
     }
-  }, [isListening, startListening, stopListening]);
+  }, [isListening, stopListening, startListening]);
+
+  useEffect(() => {
+    if (disabled && isListening) {
+      stopListening();
+    }
+  }, [disabled, isListening, stopListening]);
+
+  useEffect(() => {
+    return () => {
+      manualStopPendingRef.current = true;
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignora
+        }
+      }
+    };
+  }, []);
 
   return {
     isSupported,
