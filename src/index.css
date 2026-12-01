@@ -1,4 +1,18 @@
 @import "tailwindcss";
+@keyframes osceScreenEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.osce-screen-enter {
+  animation: osceScreenEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 
 @layer base {
   :root {

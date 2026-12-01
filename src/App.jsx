@@ -37,9 +37,11 @@ import CaseCreatorModal from './components/CaseCreatorModal.jsx';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition.js';
 
 const DEFAULT_STUDENT_PROFILE = {
+  sessionId: '',
   name: '',
   titleStyle: 'Dr.',
   avatarGender: 'male',
+  sexo: 'masculino',
 };
 
 const createEmptySession = () => ({
@@ -105,6 +107,7 @@ export default function App() {
   const [sessionRole, setSessionRole] = useState(null); // null | 'student' | 'professor'
   const [studentStep, setStudentStep] = useState('cases'); // 'cases' | 'simulation'
   const [professorUser, setProfessorUser] = useState(null);
+  const [isLeavingLogin, setIsLeavingLogin] = useState(false);
 
   // Navegação e filtros do Painel do Professor
   const [professorView, setProfessorView] = useState('list'); // 'list' | 'form'
@@ -118,9 +121,13 @@ export default function App() {
     try {
       const saved = JSON.parse(localStorage.getItem('osce_student_profile'));
       return {
+        sessionId: saved?.sessionId || '',
         name: saved?.name || '',
         titleStyle: saved?.titleStyle === 'Dra.' ? 'Dra.' : 'Dr.',
         avatarGender: saved?.avatarGender === 'female' ? 'female' : 'male',
+        sexo:
+          saved?.sexo ||
+          (saved?.avatarGender === 'female' ? 'feminino' : 'masculino'),
       };
     } catch {
       return DEFAULT_STUDENT_PROFILE;
@@ -281,19 +288,31 @@ export default function App() {
   }, [sessionRole, studentStep, stationStarted, timeLeft, evaluation]);
 
   const handleEnterStudent = (profile) => {
+    const resolvedGender = resolveDoctorGender(profile);
     const normalizedProfile = {
+      ...studentProfile,
       ...profile,
-      avatarGender: resolveDoctorGender(profile),
-      titleStyle:
-        resolveDoctorGender(profile) === 'female' ? 'Dra.' : 'Dr.',
+      sessionId: profile?.sessionId || studentProfile?.sessionId || '',
+      avatarGender: resolvedGender,
+      titleStyle: resolvedGender === 'female' ? 'Dra.' : 'Dr.',
+      sexo:
+        profile?.sexo ||
+        (resolvedGender === 'female' ? 'feminino' : 'masculino'),
     };
     setStudentProfile(normalizedProfile);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('osce_student_profile', JSON.stringify(normalizedProfile));
+      localStorage.setItem(
+        'osce_student_profile',
+        JSON.stringify(normalizedProfile)
+      );
     }
     setProfessorUser(null);
     setStudentStep('cases');
-    setSessionRole('student');
+    setIsLeavingLogin(true);
+    setTimeout(() => {
+      setSessionRole('student');
+      setIsLeavingLogin(false);
+    }, 180);
   };
 
   const handleSelectCaseFromList = (caseId) => {
@@ -340,7 +359,11 @@ export default function App() {
     setProfessorUser(user);
     setEditingCase(null);
     setProfessorView('list');
-    setSessionRole('professor');
+    setIsLeavingLogin(true);
+    setTimeout(() => {
+      setSessionRole('professor');
+      setIsLeavingLogin(false);
+    }, 180);
   };
 
   const handleLogout = async () => {
@@ -548,17 +571,23 @@ export default function App() {
 
   if (!sessionRole) {
     return (
-      <LoginScreen
-        initialStudentProfile={studentProfile}
-        onEnterStudent={handleEnterStudent}
-        onEnterProfessor={handleEnterProfessor}
-      />
+      <div
+        className={`transition-opacity duration-200 ${
+          isLeavingLogin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <LoginScreen
+          initialStudentProfile={studentProfile}
+          onEnterStudent={handleEnterStudent}
+          onEnterProfessor={handleEnterProfessor}
+        />
+      </div>
     );
   }
 
   if (sessionRole === 'professor') {
     return (
-      <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
+      <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100 osce-screen-enter">
         <header className="min-h-16 px-4 lg:px-6 py-2.5 border-b border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <h1 className="text-sm sm:text-base font-bold text-white">
@@ -722,7 +751,9 @@ export default function App() {
                           className="py-2 px-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 disabled:opacity-50 text-xs font-semibold text-rose-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          <span>{deletingCaseId === item.id ? 'Apagando...' : 'Apagar'}</span>
+                          <span>
+                            {deletingCaseId === item.id ? 'Apagando...' : 'Apagar'}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -754,16 +785,18 @@ export default function App() {
 
   if (studentStep === 'cases') {
     return (
-      <CaseSelectionScreen
-        cases={cases}
-        studentProfile={{
-          ...studentProfile,
-          avatarGender: doctorGender,
-          titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
-        }}
-        onSelectCase={handleSelectCaseFromList}
-        onBackToLogin={handleLogout}
-      />
+      <div key="cases-screen" className="osce-screen-enter">
+        <CaseSelectionScreen
+          cases={cases}
+          studentProfile={{
+            ...studentProfile,
+            avatarGender: doctorGender,
+            titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+          }}
+          onSelectCase={handleSelectCaseFromList}
+          onBackToLogin={handleLogout}
+        />
+      </div>
     );
   }
 
@@ -774,7 +807,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100">
+    <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100 osce-screen-enter">
       <HeaderBar
         timeLeft={timeLeft}
         stationStarted={stationStarted}
