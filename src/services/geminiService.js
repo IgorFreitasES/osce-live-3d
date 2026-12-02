@@ -2,6 +2,8 @@
  * Serviço de conversa natural do paciente/acompanhante, análise da fala do médico
  * e extração automática de estações OSCE via Gemini API (Cloudflare Workers Proxy).
  */
+import { auth } from './firebaseClient.js';
+
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
 
 export const DEFAULT_PATIENT_BEHAVIOR = {
@@ -119,7 +121,7 @@ export function analyzeDoctorSpeechLocal(doctorText) {
     );
 
   const washedHands =
-    /\b(alcool|higieniz|lavei as maos|lavar as maos|limpei as maos|assepsia|antissepsia|gel)\b/.test(
+    /(alcool|higieniz|desinfet|assepsia|antissepsia|\blav(ei|o|ar|ando|ado|amos|arei)\b[^.!?]{0,20}\bmaos?\b|\blimp(ei|o|ar|ando)\b[^.!?]{0,20}\bmaos?\b|\bpass(ei|o|ar|ando)\b[^.!?]{0,20}\b(alcool|gel)\b)/.test(
       norm
     );
 
@@ -174,6 +176,8 @@ export function buildPatientSystemPrompt(
     '3. Nunca contradiga os fatos clínicos oficiais deste caso. Se perguntarem algo fora do caso, diga com naturalidade que não sabe ou que não percebeu isso.',
     '4. Se o aluno perguntar por resultado de exame complementar que ainda não foi solicitado/liberado, diga que ainda não tem esse resultado e que ele precisa solicitar na etapa de exames.',
     '5. Não antecipe achados técnicos de exame físico que o aluno ainda não examinou, a menos que seja um sintoma evidente percebido pelo paciente/acompanhante.',
+    '6. PAPEL FIXO: quem conversa com você é o MÉDICO (o usuário do simulador). Você NUNCA é o médico nem um assistente: jamais diga que está aqui para ajudar, nunca ofereça remédio, tratamento ou orientação, e nunca faça perguntas de anamnese ao médico. Só responda ao que ele perguntar e conte a sua história.',
+    '7. Se a fala do médico vier vazia, sem sentido ou em outro idioma, responda apenas "Desculpe, doutor, não entendi." e nada mais.',
   ].join('\n\n');
 }
 
@@ -280,7 +284,7 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
     '  "specialty": "Pediatria | Clínica Médica | Cardiologia | Ginecologia e Obstetrícia | Cirurgia | Saúde Coletiva",',
     '  "scenario": "consultorio | enfermaria",',
     '  "patientName": "Nome e idade do paciente",',
-    '  "patientProfile": "child_girl | child_boy | adult_female | adult_male | elderly_female | elderly_male",',
+    '  "patientProfile": "baby (menor de 2 anos, no colo) | child_girl | child_boy | adult_female | adult_male | elderly_female | elderly_male",',
     '  "accompaniedBy": "Nome/parentesco do acompanhante ou string vazia se vier sozinho",',
     '  "companionProfile": "none | mother | father | elderly_female | elderly_male",',
     '  "emotionalState": "Tranquilo | Ansioso | Assustado | Irritado | Triste | Confuso",',
@@ -320,12 +324,20 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
     },
   };
 
-  const response = await fetch(PROXY_URL, {
+  // rota exclusiva do professor: o Worker confere o login Firebase
+  const user = auth.currentUser;
+  if (!user) throw new Error('Faça login como professor para usar a extração com IA.');
+  const idToken = await user.getIdToken();
+
+  const response = await fetch(`${PROXY_URL}/extract-case`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
     body: JSON.stringify(requestBody),
   });
 
+  if (response.status === 401) {
+    throw new Error('Acesso restrito: entre com a conta de professor autorizada.');
+  }
   if (!response.ok) {
     throw new Error(`Erro HTTP ${response.status} ao processar material com IA.`);
   }

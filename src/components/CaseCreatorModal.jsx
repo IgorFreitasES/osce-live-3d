@@ -239,8 +239,13 @@ export default function CaseCreatorModal({
 
     const isChild =
       patientProfile === 'child_girl' || patientProfile === 'child_boy';
+    const isBaby = patientProfile === 'baby';
+    // bebê sempre vem com acompanhante (quem fala é a mãe/pai)
     const hasCompanion =
-      Boolean(accompaniedBy.trim()) && companionProfile !== 'none';
+      isBaby || (Boolean(accompaniedBy.trim()) && companionProfile !== 'none');
+    const finalAccompaniedBy = accompaniedBy.trim() || (isBaby ? 'Mãe' : '');
+    const finalCompanionProfile =
+      companionProfile === 'none' && isBaby ? 'mother' : companionProfile;
     const cleanWrongDiag = wrongDiag || 'Diagnóstico diferencial não confirmado';
     const cleanMgmt = correctMgmt || 'Conduta protocolar de primeira linha';
     const cleanQuestion = question1 || 'Investigar início e evolução dos sintomas';
@@ -304,11 +309,13 @@ export default function CaseCreatorModal({
         name: patientName,
         profile: patientProfile,
         isChild,
-        accompaniedBy: hasCompanion ? accompaniedBy.trim() : null,
-        companionProfile: hasCompanion ? companionProfile : 'none',
+        accompaniedBy: hasCompanion ? finalAccompaniedBy : null,
+        companionProfile: hasCompanion ? finalCompanionProfile : 'none',
         behavior: behaviorPayload,
         shirtColor:
-          patientProfile === 'child_girl'
+          patientProfile === 'baby'
+            ? '#fde68a'
+            : patientProfile === 'child_girl'
             ? '#f472b6'
             : patientProfile === 'child_boy'
             ? '#38bdf8'
@@ -546,6 +553,9 @@ export default function CaseCreatorModal({
                 onChange={(e) => setPatientProfile(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
               >
+                <option value="baby">
+                  Bebê (menos de 2 anos, no colo da mãe/pai)
+                </option>
                 <option value="child_girl">
                   Criança — Menina (boneca infantil + voz infantil)
                 </option>

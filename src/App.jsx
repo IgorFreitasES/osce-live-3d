@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import {
   Building2,
@@ -156,6 +156,8 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voiceEngine, setVoiceEngine] = useState('browser'); // 'browser' | 'openai'
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [handWashActive, setHandWashActive] = useState(false); // animação de lavar as mãos (dura alguns segundos)
+  const handWashTimerRef = useRef(null);
 
   const [inputMode, setInputMode] = useState(() => {
     if (typeof window === 'undefined') return 'write';
@@ -196,6 +198,12 @@ export default function App() {
       const matchedTopic = activeCase.anamneseTopics.find((t) =>
         t.keywords.some((kw) => normalized.includes(kw))
       );
+
+      if (speechAnalysis.washedHands) {
+        setHandWashActive(true);
+        if (handWashTimerRef.current) clearTimeout(handWashTimerRef.current);
+        handWashTimerRef.current = setTimeout(() => setHandWashActive(false), 7000);
+      }
 
       setSessionState((prev) => ({
         ...prev,
@@ -245,8 +253,19 @@ export default function App() {
     [realtimeEnabled]
   );
 
-  const handleRealtimeError = useCallback((errMsg) => {
+  const handleRealtimeError = useCallback((errMsg, info = {}) => {
     console.warn('[Realtime Patient]', errMsg);
+    if (info.fatal) {
+      // sem microfone/conexão: avisa no chat e volta para a voz do navegador + texto
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: 'system',
+          text: `Voz em tempo real indisponível: ${errMsg} Usando a voz do navegador; você pode escrever suas perguntas.`,
+        },
+      ]);
+      setVoiceEngine('browser');
+    }
   }, []);
 
   const realtimePatient = useRealtimePatient({
@@ -586,6 +605,11 @@ export default function App() {
       : `Não saberia dizer com certeza sobre isso, ${doctorSalutation.toLowerCase()}.`;
 
     setMessages((prev) => [...prev, { sender: 'doctor', text: cleanText }]);
+
+    // Voz em tempo real conectada: a pergunta digitada vai para o MESMO paciente da sessão de voz
+    if (isRealtimeConnected && realtimePatient.sendText(cleanText)) {
+      return;
+    }
 
     try {
       const { text: reply } = await generatePatientReply({
@@ -975,7 +999,7 @@ export default function App() {
             caseData={sceneCaseData}
             isSpeaking={isSpeaking}
             stationStarted={stationStarted}
-            washedHands={sessionState.actions.washedHands}
+            washedHands={handWashActive}
           />
 
           {stationStarted && voiceEnabled && voiceEngine === 'openai' && (

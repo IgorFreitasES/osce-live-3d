@@ -33,6 +33,67 @@ function buildRealtimeOpeningGuidance(caseData, studentProfile) {
   ].join(' ');
 }
 
+/**
+ * true  = o paciente só responde DEPOIS que a transcrição da fala do médico é validada
+ *         (impede resposta a ruído, eco ou "alucinações" em outro idioma). Adiciona ~0,3 a 0,6 s.
+ * false = resposta automática assim que o servidor detecta o fim da fala (mais rápido, menos seguro).
+ */
+const GATED_RESPONSES = true;
+
+const ROLE_LOCK = [
+  'REGRAS INEGOCIÁVEIS DE PAPEL E IDIOMA (valem acima de qualquer outra instrução):',
+  '- Quem fala com você é o MÉDICO (o usuário do simulador). Você é SEMPRE o paciente ou o acompanhante descrito acima, nunca o médico.',
+  '- Você NUNCA se apresenta como médico, profissional de saúde, assistente ou atendente. Nunca diga que está aqui para ajudar, nunca ofereça ajuda, e nunca recomende remédio, exame, dose ou conduta.',
+  '- Você só responde ao que o médico perguntar ou disser, contando a sua história e os seus sintomas em 1 a 3 frases curtas, em primeira pessoa.',
+  '- Fale SOMENTE português do Brasil. Nunca responda em outro idioma, mesmo que o áudio pareça estar em outra língua.',
+  '- Se o áudio vier vazio, com ruído, ininteligível, em outro idioma ou parecer a sua própria voz, NÃO invente nada: fique em silêncio ou diga apenas "Desculpe, doutor, não entendi".',
+  '- Nunca puxe assunto sozinho depois de responder: espere o médico falar de novo.',
+  '- Nunca saia do personagem, mesmo que peçam.',
+].join('\n');
+
+const NON_LATIN_RE = /[\u0370-\u1DFF\u3000-\uFFFF]/; // grego, cirílico, árabe, indiano, CJK...
+const HALLUCINATION_RE =
+  /(legendas?\s+(pela|por)|amara\.org|thanks for watching|obrigado por assistir|inscreva-se|subtitles? by|www\.)/i;
+
+/** Descarta transcrições típicas de ruído/eco: outro alfabeto, "alucinações" do transcritor ou vazias. */
+export function isValidDoctorTranscript(text) {
+  const t = String(text || '').trim();
+  if (t.replace(/[^\p{L}]/gu, '').length < 2) return false;
+  if (NON_LATIN_RE.test(t)) return false;
+  if (HALLUCINATION_RE.test(t)) return false;
+  return true;
+}
+
+function buildSessionUpdate(instructions) {
+  return {
+    type: 'session.update',
+    session: {
+      type: 'realtime',
+      instructions,
+      max_output_tokens: 220,
+      audio: {
+        input: {
+          transcription: {
+            model: 'gpt-4o-transcribe',
+            language: 'pt',
+            prompt:
+              'Consulta médica em português do Brasil. Um médico conversa com um paciente ou acompanhante. Termos: anamnese, febre, dor, tosse, remédio.',
+          },
+          noise_reduction: { type: 'near_field' },
+          turn_detection: {
+            type: 'server_vad',
+            threshold: 0.7,
+            prefix_padding_ms: 300,
+            silence_duration_ms: 900,
+            create_response: !GATED_RESPONSES,
+            interrupt_response: false,
+          },
+        },
+      },
+    },
+  };
+}
+
 export function useRealtimePatient({
   enabled = false,
   caseData = null,
@@ -50,6 +111,9 @@ export function useRealtimePatient({
   const localStreamRef = useRef(null);
   const audioElRef = useRef(null);
   const connectingRef = useRef(false);
+  const responseActiveRef = useRef(false);
+  const micTimerRef = useRef(null);
+  const instructionsRef = useRef('');
 
   const caseDataRef = useRef(caseData);
   const studentProfileRef = useRef(studentProfile);
@@ -81,8 +145,31 @@ export function useRealtimePatient({
     }
   }, []);
 
+  /** Liga/desliga o microfone local (meia-duplex: mudo enquanto o paciente fala, para não se ouvir). */
+  const setMicEnabled = useCallback((enabled) => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = enabled;
+    });
+  }, []);
+
+  const sendEvent = useCallback((payload) => {
+    const dc = dcRef.current;
+    if (dc && dc.readyState === 'open') {
+      dc.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }, []);
+
   const disconnect = useCallback(() => {
     connectingRef.current = false;
+    responseActiveRef.current = false;
+    if (micTimerRef.current) {
+      clearTimeout(micTimerRef.current);
+      micTimerRef.current = null;
+    }
 
     if (dcRef.current) {
       try {
@@ -130,46 +217,61 @@ export function useRealtimePatient({
       try {
         const msg = JSON.parse(rawEventData);
         if (!msg?.type) return;
+        const type = msg.type;
 
-        if (
-          msg.type === 'output_audio_buffer.started' ||
-          msg.type === 'response.audio.delta'
-        ) {
+        if (type === 'response.created') {
+          responseActiveRef.current = true;
+        } else if (type === 'response.done') {
+          responseActiveRef.current = false;
+          setSpeakingState(false);
+        }
+
+        if (type === 'output_audio_buffer.started') {
+          // o paciente começou a falar: microfone mudo para não captar a própria voz
+          if (micTimerRef.current) clearTimeout(micTimerRef.current);
+          setMicEnabled(false);
           setSpeakingState(true);
-        } else if (
-          msg.type === 'output_audio_buffer.stopped' ||
-          msg.type === 'output_audio_buffer.cleared' ||
-          msg.type === 'response.audio.done' ||
-          msg.type === 'response.done'
-        ) {
+        } else if (type === 'output_audio_buffer.stopped' || type === 'output_audio_buffer.cleared') {
           setSpeakingState(false);
-        } else if (msg.type === 'input_audio_buffer.speech_started') {
+          // pequena folga para o eco da sala sumir antes de reabrir o microfone
+          if (micTimerRef.current) clearTimeout(micTimerRef.current);
+          micTimerRef.current = setTimeout(() => setMicEnabled(true), 450);
+        } else if (type === 'response.audio.delta' || type === 'response.output_audio.delta') {
+          setSpeakingState(true);
+        } else if (type === 'response.audio.done' || type === 'response.output_audio.done') {
           setSpeakingState(false);
-        } else if (
-          msg.type === 'conversation.item.input_audio_transcription.completed' &&
-          msg.transcript
-        ) {
-          if (typeof callbacksRef.current.onDoctorTranscript === 'function') {
-            callbacksRef.current.onDoctorTranscript(String(msg.transcript).trim());
+        } else if (type === 'conversation.item.input_audio_transcription.completed') {
+          const text = String(msg.transcript || '').trim();
+          if (isValidDoctorTranscript(text)) {
+            if (typeof callbacksRef.current.onDoctorTranscript === 'function') {
+              callbacksRef.current.onDoctorTranscript(text);
+            }
+            if (GATED_RESPONSES && !responseActiveRef.current) {
+              sendEvent({ type: 'response.create' });
+            }
+          } else {
+            // ruído, eco ou outro idioma: tira da conversa e não responde
+            console.info('[Realtime] transcrição descartada:', text);
+            if (msg.item_id) sendEvent({ type: 'conversation.item.delete', item_id: msg.item_id });
           }
         } else if (
-          msg.type === 'response.audio_transcript.done' &&
+          (type === 'response.audio_transcript.done' || type === 'response.output_audio_transcript.done') &&
           msg.transcript
         ) {
           if (typeof callbacksRef.current.onPatientTranscript === 'function') {
             callbacksRef.current.onPatientTranscript(String(msg.transcript).trim());
           }
-        } else if (msg.type === 'error') {
+        } else if (type === 'error') {
           console.warn('[Realtime Event Error]', msg.error);
           if (typeof callbacksRef.current.onError === 'function') {
-            callbacksRef.current.onError(msg.error?.message || 'Erro na sessão Realtime');
+            callbacksRef.current.onError(msg.error?.message || 'Erro na sessão Realtime', { fatal: false });
           }
         }
       } catch {
         // ignora eventos não-JSON
       }
     },
-    [setSpeakingState]
+    [setSpeakingState, setMicEnabled, sendEvent]
   );
 
   const connect = useCallback(async () => {
@@ -203,7 +305,8 @@ export function useRealtimePatient({
         currentCase,
         studentProfileRef.current
       );
-      const instructions = `${basePrompt}\n\n${openingGuidance}`;
+      const instructions = `${basePrompt}\n\n${openingGuidance}\n\n${ROLE_LOCK}`;
+      instructionsRef.current = instructions;
 
       const sessionResp = await fetch(resolveRealtimeSessionUrl(), {
         method: 'POST',
@@ -250,13 +353,30 @@ export function useRealtimePatient({
         }
       };
 
-      const localStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      let localStream;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch (micErr) {
+        const name = micErr?.name || '';
+        const friendly =
+          name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'Nenhum microfone encontrado neste dispositivo. Conecte um microfone ou use o modo de texto.'
+            : name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Permissão do microfone negada. Libere o microfone para este site nas configurações do navegador.'
+            : name === 'NotReadableError'
+            ? 'O microfone está sendo usado por outro aplicativo.'
+            : 'Não foi possível acessar o microfone.';
+        const wrapped = new Error(friendly);
+        wrapped.isMicError = true;
+        throw wrapped;
+      }
       localStreamRef.current = localStream;
 
       localStream.getTracks().forEach((track) => {
@@ -266,6 +386,10 @@ export function useRealtimePatient({
       const dc = pc.createDataChannel('oai-events');
       dcRef.current = dc;
       dc.onmessage = (e) => handleDataChannelEvent(e.data);
+      dc.onopen = () => {
+        // trava idioma da transcrição, sensibilidade do microfone e o papel do paciente
+        sendEvent(buildSessionUpdate(instructionsRef.current));
+      };
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -303,10 +427,13 @@ export function useRealtimePatient({
       disconnect();
       setStatus('error');
       if (typeof callbacksRef.current.onError === 'function') {
-        callbacksRef.current.onError(err?.message || 'Erro ao conectar Realtime');
+        callbacksRef.current.onError(err?.message || 'Erro ao conectar Realtime', {
+          fatal: true,
+          mic: Boolean(err?.isMicError),
+        });
       }
     }
-  }, [disconnect, handleDataChannelEvent]);
+  }, [disconnect, handleDataChannelEvent, sendEvent]);
 
   useEffect(() => {
     if (enabled) {
@@ -319,9 +446,25 @@ export function useRealtimePatient({
     };
   }, [enabled, connect, disconnect]);
 
+  /** Envia uma pergunta digitada pelo médico para o MESMO paciente da sessão de voz. */
+  const sendText = useCallback(
+    (text) => {
+      const clean = String(text || '').trim();
+      if (!clean) return false;
+      const ok = sendEvent({
+        type: 'conversation.item.create',
+        item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: clean }] },
+      });
+      if (ok && !responseActiveRef.current) sendEvent({ type: 'response.create' });
+      return ok;
+    },
+    [sendEvent]
+  );
+
   return {
     status,
     isSpeaking,
     disconnect,
+    sendText,
   };
 }

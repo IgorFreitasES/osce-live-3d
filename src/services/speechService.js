@@ -60,6 +60,7 @@ export function inferSpeakerProfile(caseData) {
   }
 
   const patProfile = caseData?.patient?.profile;
+  if (patProfile === 'baby') return 'adult_female'; // bebê não fala: quem fala é a mãe
   if (patProfile) {
     return patProfile;
   }
@@ -282,59 +283,81 @@ class SpeechService {
     speakNext();
   }
 
+  /**
+   * Voz OpenAI em pedaços: a resposta é dividida em frases, todas são geradas em paralelo
+   * e tocadas em sequência — a primeira frase começa a tocar sem esperar o áudio inteiro.
+   */
   async _speakWithOpenAI(cleaned, caseData, token) {
     const controller = new AbortController();
     this._activeAbortController = controller;
 
-    try {
-      const { audio, cleanup } = await synthesizeOpenAIVoice({
-        text: cleaned,
+    // agrupa frases em até 3 pedaços; o primeiro é curto para começar a tocar logo
+    const sentences = splitIntoSentences(cleaned);
+    const chunks = [];
+    let current = '';
+    for (const sentence of sentences) {
+      const limit = chunks.length === 0 ? 110 : 220;
+      if (current && (current + ' ' + sentence).length > limit && chunks.length < 2) {
+        chunks.push(current);
+        current = sentence;
+      } else {
+        current = current ? `${current} ${sentence}` : sentence;
+      }
+    }
+    if (current) chunks.push(current);
+
+    const jobs = chunks.map((chunk) => {
+      const job = synthesizeOpenAIVoice({
+        text: chunk,
         speakerProfile: this.profile,
         caseData,
         signal: controller.signal,
       });
+      job.catch(() => {}); // evita "unhandled rejection" se for cancelado
+      return job;
+    });
 
-      if (token !== this._playToken || !this.enabled) {
-        cleanup();
-        return;
+    const playOne = (audio, cleanup) =>
+      new Promise((resolve, reject) => {
+        this._activeAudioCleanup = cleanup;
+        audio.onplay = () => {
+          if (token === this._playToken) this._setSpeakingState(true);
+        };
+        audio.onended = () => {
+          if (this._activeAudioCleanup === cleanup) this._activeAudioCleanup = null;
+          cleanup();
+          resolve();
+        };
+        audio.onerror = () => {
+          if (this._activeAudioCleanup === cleanup) this._activeAudioCleanup = null;
+          cleanup();
+          reject(new Error('Falha ao tocar o áudio'));
+        };
+        audio.play().catch(reject);
+      });
+
+    let spokenChunks = 0;
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        const { audio, cleanup } = await jobs[i];
+        if (token !== this._playToken || !this.enabled) {
+          cleanup();
+          return;
+        }
+        await playOne(audio, cleanup);
+        spokenChunks = i + 1;
+        if (token !== this._playToken) return;
       }
-
-      this._activeAudioCleanup = cleanup;
-
-      audio.onplay = () => {
-        if (token === this._playToken) {
-          this._setSpeakingState(true);
-        }
-      };
-
-      audio.onended = () => {
-        if (this._activeAudioCleanup === cleanup) {
-          this._activeAudioCleanup = null;
-        }
-        cleanup();
-        if (token === this._playToken) {
-          this._setSpeakingState(false);
-        }
-      };
-
-      audio.onerror = () => {
-        if (this._activeAudioCleanup === cleanup) {
-          this._activeAudioCleanup = null;
-        }
-        cleanup();
-        if (token === this._playToken && this.enabled) {
-          this._speakWithBrowser(cleaned, token);
-        }
-      };
-
-      await audio.play();
+      if (token === this._playToken) this._setSpeakingState(false);
     } catch (err) {
       if (err?.name === 'AbortError' || token !== this._playToken) {
         return;
       }
       console.warn('[SpeechService] Fallback para voz do navegador:', err?.message || err);
       if (token === this._playToken && this.enabled) {
-        this._speakWithBrowser(cleaned, token);
+        // continua só com o que ainda não foi falado
+        const rest = chunks.slice(spokenChunks).join(' ') || cleaned;
+        this._speakWithBrowser(rest, token);
       }
     } finally {
       if (this._activeAbortController === controller) {
