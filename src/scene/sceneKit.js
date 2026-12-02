@@ -293,7 +293,10 @@ export function addRoomLights(
   sun.position.set(key[0], key[1], key[2]);
   sun.target.position.set(target[0], target[1], target[2]);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  // celulares/tablets: mapa de sombra menor (a enfermaria com 4096 pesa e trava o áudio/tela)
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const smSize = coarse ? Math.min(shadowSize, 2048) : shadowSize;
+  sun.shadow.mapSize.set(smSize, smSize);
   sun.shadow.camera.left = -extent;
   sun.shadow.camera.right = extent;
   sun.shadow.camera.top = extent;

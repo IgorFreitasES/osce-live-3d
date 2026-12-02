@@ -99,7 +99,8 @@ export default function SceneViewport({
     scene.background = new THREE.Color('#111827');
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 360);
     container.appendChild(renderer.domElement);
     setupRenderer(renderer, scene);
@@ -235,13 +236,30 @@ export default function SceneViewport({
     };
     animate();
 
+    // só redimensiona quando o tamanho muda de verdade (evita piscar por variações de 1px / barra de rolagem)
+    let lastW = 0;
+    let lastH = 0;
     const handleResize = () => {
       const w = container.clientWidth || 640;
       const h = container.clientHeight || 360;
+      if (Math.abs(w - lastW) < 2 && Math.abs(h - lastH) < 2) return;
+      lastW = w;
+      lastH = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    lastW = container.clientWidth || 640;
+    lastH = container.clientHeight || 360;
+
+    // perda de contexto WebGL (comum em celular com pouca memória): deixa o navegador restaurar sozinho
+    const onContextLost = (e) => {
+      e.preventDefault();
+      console.warn('[Cena 3D] contexto WebGL perdido; aguardando restauração');
+    };
+    const onContextRestored = () => console.info('[Cena 3D] contexto WebGL restaurado');
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     window.addEventListener('resize', handleResize);
     let ro = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -253,6 +271,8 @@ export default function SceneViewport({
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
       if (ro) ro.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', onUserInteract);
       controls.dispose();
       disposeScene(scene);

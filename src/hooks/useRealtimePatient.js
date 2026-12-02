@@ -70,7 +70,7 @@ function buildSessionUpdate(instructions) {
     session: {
       type: 'realtime',
       instructions,
-      max_output_tokens: 220,
+      max_output_tokens: 900, // 220 cortava respostas no meio (áudio gasta ~20 tokens/s)
       audio: {
         input: {
           transcription: {
