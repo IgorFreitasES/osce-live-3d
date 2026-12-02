@@ -270,17 +270,23 @@ export function useRealtimePatient({
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      const sdpResp = await fetch(
-        `https://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${ephemeralKey}`,
-            'Content-Type': 'application/sdp',
-          },
-          body: offer.sdp,
-        }
+      const formData = new FormData();
+      formData.set('sdp', offer.sdp);
+      formData.set(
+        'session',
+        JSON.stringify({
+          type: 'realtime',
+          model,
+        })
       );
+
+      const sdpResp = await fetch('https://api.openai.com/v1/realtime/calls', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ephemeralKey}`,
+        },
+        body: formData,
+      });
 
       if (!sdpResp.ok) {
         const sdpErr = await sdpResp.text();

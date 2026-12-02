@@ -15,6 +15,8 @@ export default function ClinicalPanel({
   stationStarted,
   isSpeaking = false,
   mic,
+  isRealtimeMode = false,
+  realtimeStatus = 'idle',
   inputMode = 'write',
   onChangeInputMode,
   micMode = 'auto',
@@ -321,41 +323,55 @@ export default function ClinicalPanel({
             </form>
           ) : (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-400 font-medium">Envio por voz:</span>
-                <div
-                  role="group"
-                  aria-label="Modo do microfone: Automático ou Manual"
-                  className="inline-flex rounded-md bg-slate-900 border border-slate-700 p-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onChangeMicMode?.('auto')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
-                      micMode === 'auto'
-                        ? 'bg-cyan-600 text-white'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
+              {!isRealtimeMode && (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-400 font-medium">Envio por voz:</span>
+                  <div
+                    role="group"
+                    aria-label="Modo do microfone: Automático ou Manual"
+                    className="inline-flex rounded-md bg-slate-900 border border-slate-700 p-0.5"
                   >
-                    Automático
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeMicMode?.('manual')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
-                      micMode === 'manual'
-                        ? 'bg-amber-600 text-white'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    Manual
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeMicMode?.('auto')}
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
+                        micMode === 'auto'
+                          ? 'bg-cyan-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Automático
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeMicMode?.('manual')}
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer ${
+                        micMode === 'manual'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Manual
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1 text-xs">
-                  {mic?.error ? (
+                  {isRealtimeMode ? (
+                    isSpeaking ? (
+                      <span className="text-slate-300 block truncate">Falando...</span>
+                    ) : realtimeStatus === 'connecting' ? (
+                      <span className="text-amber-300 block truncate">
+                        Conectando voz em tempo real...
+                      </span>
+                    ) : (
+                      <span className="text-emerald-300 block truncate">
+                        Voz em tempo real ativa — fale normalmente
+                      </span>
+                    )
+                  ) : mic?.error ? (
                     <span className="text-rose-400 block truncate">{mic.error}</span>
                   ) : isSpeaking ? (
                     <span className="text-slate-300 block truncate">Falando...</span>
@@ -380,7 +396,7 @@ export default function ClinicalPanel({
                   )}
                 </div>
 
-                {mic?.isSupported && (
+                {mic?.isSupported && !isRealtimeMode && (
                   <button
                     type="button"
                     disabled={!stationStarted || isSpeaking}

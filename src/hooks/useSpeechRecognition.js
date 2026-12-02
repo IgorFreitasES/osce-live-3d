@@ -142,6 +142,7 @@ export function useSpeechRecognition({
     };
 
     recognition.onerror = (event) => {
+      if (disabled) return;
       if (event.error === 'no-speech') {
         if (micModeRef.current === 'manual' && manualStopPendingRef.current) {
           flushTranscript();
@@ -156,6 +157,7 @@ export function useSpeechRecognition({
 
     recognition.onend = () => {
       setIsListening(false);
+      if (disabled) return;
       if (micModeRef.current === 'manual') {
         if (manualStopPendingRef.current) {
           flushTranscript();
@@ -193,10 +195,21 @@ export function useSpeechRecognition({
   }, [isListening, stopListening, startListening]);
 
   useEffect(() => {
-    if (disabled && isListening) {
-      stopListening();
+    if (disabled) {
+      setError('');
+      manualStopPendingRef.current = true;
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignora
+        }
+      }
+      if (isListening) {
+        setIsListening(false);
+      }
     }
-  }, [disabled, isListening, stopListening]);
+  }, [disabled, isListening]);
 
   useEffect(() => {
     return () => {

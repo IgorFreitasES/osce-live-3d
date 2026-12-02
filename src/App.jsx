@@ -330,6 +330,16 @@ export default function App() {
     },
   });
 
+  const micForPanel = useMemo(
+    () => ({
+      ...mic,
+      error: realtimeEnabled ? '' : mic.error,
+      interimTranscript: realtimeEnabled ? '' : mic.interimTranscript,
+      isListening: realtimeEnabled ? false : mic.isListening,
+    }),
+    [mic, realtimeEnabled]
+  );
+
   const handleChangeInputMode = (mode) => {
     const nextMode = mode === 'mic' ? 'mic' : 'write';
     setInputMode(nextMode);
@@ -567,43 +577,57 @@ export default function App() {
   };
 
   const handleSendFreeQuestion = async (text) => {
-    const matchedTopic = trackDoctorUtterance(text);
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return;
 
+    const matchedTopic = trackDoctorUtterance(cleanText);
     const localFallback = matchedTopic
       ? matchedTopic.response
       : `Não saberia dizer com certeza sobre isso, ${doctorSalutation.toLowerCase()}.`;
 
-    setMessages((prev) => [...prev, { sender: 'doctor', text }]);
+    setMessages((prev) => [...prev, { sender: 'doctor', text: cleanText }]);
 
-    const { text: reply } = await generatePatientReply({
-      caseData: {
-        ...activeCase,
-        doctorGender,
-        doctorSalutation,
-      },
-      messages,
-      userQuestion: text,
-      fallbackReply: localFallback,
-      studentProfile: {
-        ...studentProfile,
-        avatarGender: doctorGender,
-        titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
-        doctorSalutation,
-      },
-    });
-
-    const sanitizedReply = reply.replace(
-      /\b(Doutor|Dr\.)\b/g,
-      doctorGender === 'female' ? 'Doutora' : 'Doutor'
-    );
-
-    setMessages((prev) => [...prev, { sender: 'patient', text: sanitizedReply }]);
-
-    if (!isRealtimeConnected) {
-      speechService.speak(sanitizedReply, {
-        ...activeCase,
-        doctorGender,
+    try {
+      const { text: reply } = await generatePatientReply({
+        caseData: {
+          ...activeCase,
+          doctorGender,
+          doctorSalutation,
+        },
+        messages,
+        userQuestion: cleanText,
+        fallbackReply: localFallback,
+        studentProfile: {
+          ...studentProfile,
+          avatarGender: doctorGender,
+          titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+          doctorSalutation,
+        },
       });
+
+      const rawReply = reply || localFallback;
+      const sanitizedReply = rawReply.replace(
+        /\b(Doutor|Dr\.)\b/g,
+        doctorGender === 'female' ? 'Doutora' : 'Doutor'
+      );
+
+      setMessages((prev) => [...prev, { sender: 'patient', text: sanitizedReply }]);
+
+      if (!isRealtimeConnected) {
+        speechService.speak(sanitizedReply, {
+          ...activeCase,
+          doctorGender,
+        });
+      }
+    } catch (err) {
+      console.warn('[handleSendFreeQuestion]', err);
+      setMessages((prev) => [...prev, { sender: 'patient', text: localFallback }]);
+      if (!isRealtimeConnected) {
+        speechService.speak(localFallback, {
+          ...activeCase,
+          doctorGender,
+        });
+      }
     }
   };
 
@@ -990,7 +1014,9 @@ export default function App() {
             caseData={sceneCaseData}
             stationStarted={stationStarted}
             isSpeaking={isSpeaking}
-            mic={mic}
+            mic={micForPanel}
+            isRealtimeMode={realtimeEnabled}
+            realtimeStatus={realtimePatient.status}
             inputMode={inputMode}
             onChangeInputMode={handleChangeInputMode}
             micMode={micMode}
