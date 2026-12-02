@@ -2,6 +2,8 @@
  * Serviço de conversa natural do paciente/acompanhante, análise da fala do médico
  * e extração automática de estações OSCE via Gemini API (Cloudflare Workers Proxy).
  */
+import { auth } from './firebaseClient.js';
+
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
 
 export const DEFAULT_PATIENT_BEHAVIOR = {
@@ -322,12 +324,20 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
     },
   };
 
-  const response = await fetch(PROXY_URL, {
+  // rota exclusiva do professor: o Worker confere o login Firebase
+  const user = auth.currentUser;
+  if (!user) throw new Error('Faça login como professor para usar a extração com IA.');
+  const idToken = await user.getIdToken();
+
+  const response = await fetch(`${PROXY_URL}/extract-case`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
     body: JSON.stringify(requestBody),
   });
 
+  if (response.status === 401) {
+    throw new Error('Acesso restrito: entre com a conta de professor autorizada.');
+  }
   if (!response.ok) {
     throw new Error(`Erro HTTP ${response.status} ao processar material com IA.`);
   }
