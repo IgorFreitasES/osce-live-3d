@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import {
   Building2,
@@ -35,6 +35,7 @@ import ClinicalPanel from './components/ClinicalPanel.jsx';
 import EvaluationModal from './components/EvaluationModal.jsx';
 import CaseCreatorModal from './components/CaseCreatorModal.jsx';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition.js';
+import { useRealtimePatient } from './hooks/useRealtimePatient.js';
 
 const DEFAULT_STUDENT_PROFILE = {
   sessionId: '',
@@ -171,6 +172,101 @@ export default function App() {
   const [evaluation, setEvaluation] = useState(null);
   const [savingCase, setSavingCase] = useState(false);
 
+  const sceneCaseData = useMemo(
+    () => ({
+      ...activeCase,
+      doctorGender,
+      doctorSalutation,
+    }),
+    [activeCase, doctorGender, doctorSalutation]
+  );
+
+  const realtimeEnabled =
+    sessionRole === 'student' &&
+    studentStep === 'simulation' &&
+    stationStarted &&
+    voiceEnabled &&
+    voiceEngine === 'openai' &&
+    !evaluation;
+
+  const trackDoctorUtterance = useCallback(
+    (doctorText) => {
+      const normalized = String(doctorText || '').toLowerCase();
+      const speechAnalysis = analyzeDoctorSpeechLocal(doctorText);
+      const matchedTopic = activeCase.anamneseTopics.find((t) =>
+        t.keywords.some((kw) => normalized.includes(kw))
+      );
+
+      setSessionState((prev) => ({
+        ...prev,
+        actions: {
+          ...prev.actions,
+          presented: prev.actions.presented || speechAnalysis.presented,
+          washedHands: prev.actions.washedHands || speechAnalysis.washedHands,
+        },
+        askedTopics:
+          matchedTopic && !prev.askedTopics.includes(matchedTopic.id)
+            ? [...prev.askedTopics, matchedTopic.id]
+            : prev.askedTopics,
+      }));
+
+      return matchedTopic;
+    },
+    [activeCase.anamneseTopics]
+  );
+
+  const handleRealtimeDoctorTranscript = useCallback(
+    (spokenText) => {
+      if (!spokenText) return;
+      trackDoctorUtterance(spokenText);
+      setMessages((prev) => [...prev, { sender: 'doctor', text: spokenText }]);
+    },
+    [trackDoctorUtterance]
+  );
+
+  const handleRealtimePatientTranscript = useCallback(
+    (replyText) => {
+      if (!replyText) return;
+      const sanitizedReply = replyText.replace(
+        /\b(Doutor|Dr\.)\b/g,
+        doctorGender === 'female' ? 'Doutora' : 'Doutor'
+      );
+      setMessages((prev) => [...prev, { sender: 'patient', text: sanitizedReply }]);
+    },
+    [doctorGender]
+  );
+
+  const handleRealtimeSpeakingChange = useCallback(
+    (speaking) => {
+      if (realtimeEnabled) {
+        setIsSpeaking(speaking);
+      }
+    },
+    [realtimeEnabled]
+  );
+
+  const handleRealtimeError = useCallback((errMsg) => {
+    console.warn('[Realtime Patient]', errMsg);
+  }, []);
+
+  const realtimePatient = useRealtimePatient({
+    enabled: realtimeEnabled,
+    caseData: sceneCaseData,
+    studentProfile: {
+      ...studentProfile,
+      avatarGender: doctorGender,
+      titleStyle: doctorGender === 'female' ? 'Dra.' : 'Dr.',
+      doctorSalutation,
+    },
+    onSpeakingChange: handleRealtimeSpeakingChange,
+    onDoctorTranscript: handleRealtimeDoctorTranscript,
+    onPatientTranscript: handleRealtimePatientTranscript,
+    onError: handleRealtimeError,
+  });
+
+  const isRealtimeConnected =
+    realtimeEnabled && realtimePatient.status === 'connected';
+
   useEffect(() => {
     speechService.setVoiceEngine(voiceEngine);
   }, [voiceEngine]);
@@ -227,7 +323,8 @@ export default function App() {
       studentStep !== 'simulation' ||
       !stationStarted ||
       isSpeaking ||
-      Boolean(evaluation),
+      Boolean(evaluation) ||
+      realtimeEnabled,
     onTranscript: (spokenText) => {
       handleSendFreeQuestion(spokenText);
     },
@@ -256,11 +353,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    speechService.onStateChange = (speaking) => setIsSpeaking(speaking);
+    speechService.onStateChange = (speaking) => {
+      if (!realtimeEnabled) {
+        setIsSpeaking(speaking);
+      }
+    };
     return () => {
       speechService.stop();
     };
-  }, []);
+  }, [realtimeEnabled]);
 
   useEffect(() => {
     setTimeLeft(activeCase.durationSeconds);
@@ -269,6 +370,7 @@ export default function App() {
     setSessionState(createEmptySession());
     setEvaluation(null);
     speechService.stop();
+    realtimePatient.disconnect();
   }, [activeCase.id]);
 
   useEffect(() => {
@@ -329,6 +431,7 @@ export default function App() {
 
   const handleBackToCases = () => {
     speechService.stop();
+    realtimePatient.disconnect();
     if (mic?.isListening) {
       mic.stopListening();
     }
@@ -339,6 +442,7 @@ export default function App() {
 
   const handleCancelStation = () => {
     speechService.stop();
+    realtimePatient.disconnect();
     if (mic?.isListening) {
       mic.stopListening();
     }
@@ -352,6 +456,7 @@ export default function App() {
 
   const handleFinalizeEvaluation = () => {
     speechService.stop();
+    realtimePatient.disconnect();
     if (mic?.isListening) {
       mic.stopListening();
     }
@@ -373,6 +478,7 @@ export default function App() {
 
   const handleLogout = async () => {
     speechService.stop();
+    realtimePatient.disconnect();
     if (mic?.isListening) {
       mic.stopListening();
     }
@@ -398,12 +504,18 @@ export default function App() {
     const next = !voiceEnabled;
     setVoiceEnabled(next);
     speechService.setEnabled(next);
+    if (!next) {
+      realtimePatient.disconnect();
+    }
   };
 
   const handleToggleVoiceEngine = () => {
     setVoiceEngine((prev) => {
       const next = prev === 'openai' ? 'browser' : 'openai';
       speechService.stop();
+      if (next !== 'openai') {
+        realtimePatient.disconnect();
+      }
       speechService.setVoiceEngine(next);
       return next;
     });
@@ -414,6 +526,20 @@ export default function App() {
     setEvaluation(null);
     setSessionState(createEmptySession());
     setTimeLeft(activeCase.durationSeconds);
+
+    const isRealtimeMode = voiceEnabled && voiceEngine === 'openai';
+
+    if (isRealtimeMode) {
+      setMessages([
+        {
+          sender: 'system',
+          text: `Estação iniciada — ${activeCase.specialty} (${Math.floor(
+            activeCase.durationSeconds / 60
+          )} min). Inicie falando ou escrevendo.`,
+        },
+      ]);
+      return;
+    }
 
     const complaintText = activeCase.patient.chiefComplaint.replace(
       /\b(Doutor|Doutora|Dr\.|Dra\.)\b/gi,
@@ -441,29 +567,11 @@ export default function App() {
   };
 
   const handleSendFreeQuestion = async (text) => {
-    const normalized = text.toLowerCase();
-    const speechAnalysis = analyzeDoctorSpeechLocal(text);
-
-    const matchedTopic = activeCase.anamneseTopics.find((t) =>
-      t.keywords.some((kw) => normalized.includes(kw))
-    );
+    const matchedTopic = trackDoctorUtterance(text);
 
     const localFallback = matchedTopic
       ? matchedTopic.response
       : `Não saberia dizer com certeza sobre isso, ${doctorSalutation.toLowerCase()}.`;
-
-    setSessionState((prev) => ({
-      ...prev,
-      actions: {
-        ...prev.actions,
-        presented: prev.actions.presented || speechAnalysis.presented,
-        washedHands: prev.actions.washedHands || speechAnalysis.washedHands,
-      },
-      askedTopics:
-        matchedTopic && !prev.askedTopics.includes(matchedTopic.id)
-          ? [...prev.askedTopics, matchedTopic.id]
-          : prev.askedTopics,
-    }));
 
     setMessages((prev) => [...prev, { sender: 'doctor', text }]);
 
@@ -490,10 +598,13 @@ export default function App() {
     );
 
     setMessages((prev) => [...prev, { sender: 'patient', text: sanitizedReply }]);
-    speechService.speak(sanitizedReply, {
-      ...activeCase,
-      doctorGender,
-    });
+
+    if (!isRealtimeConnected) {
+      speechService.speak(sanitizedReply, {
+        ...activeCase,
+        doctorGender,
+      });
+    }
   };
 
   const handleDoPhysicalExam = (exam) => {
@@ -536,6 +647,7 @@ export default function App() {
 
   const handleFinishStation = () => {
     speechService.stop();
+    realtimePatient.disconnect();
     if (mic?.isListening) {
       mic.stopListening();
     }
@@ -814,12 +926,6 @@ export default function App() {
     );
   }
 
-  const sceneCaseData = {
-    ...activeCase,
-    doctorGender,
-    doctorSalutation,
-  };
-
   return (
     <div className="min-h-dvh w-full flex flex-col bg-slate-950 text-slate-100 osce-screen-enter">
       <HeaderBar
@@ -847,6 +953,14 @@ export default function App() {
             stationStarted={stationStarted}
             washedHands={sessionState.actions.washedHands}
           />
+
+          {stationStarted && voiceEnabled && voiceEngine === 'openai' && (
+            <div className="pointer-events-none absolute top-3 left-3 right-3 flex justify-center">
+              <div className="px-3.5 py-1.5 rounded-full bg-slate-950/85 border border-emerald-500/40 text-emerald-200 text-[11px] sm:text-xs font-medium shadow-lg backdrop-blur-xs">
+                Inicie falando ou escrevendo
+              </div>
+            </div>
+          )}
 
           {!stationStarted && !evaluation && (
             <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 text-center">
