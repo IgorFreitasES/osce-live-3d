@@ -1,8 +1,10 @@
 /**
  * Serviço de síntese de voz para os personagens da estação OSCE.
- * Adapta timbre, altura (pitch) e ritmo (rate) conforme o perfil demográfico:
- * criança menina/menino, mãe/mulher adulta, pai/homem adulto, idosa/idoso.
+ * Suporta voz nativa do navegador ('browser') e voz experimental OpenAI ('openai')
+ * via Cloudflare Worker, com fallback automático para o navegador em caso de falha.
  */
+import { synthesizeOpenAIVoice } from './openaiVoiceService.js';
+
 const FEMALE_VOICE_HINTS = [
   'luciana',
   'francisca',
@@ -82,7 +84,10 @@ class SpeechService {
     this.onStateChange = null;
     this.voices = [];
     this.profile = 'adult_female';
+    this.voiceEngine = 'browser'; // 'browser' | 'openai'
     this._playToken = 0;
+    this._activeAudioCleanup = null;
+    this._activeAbortController = null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this._loadVoices();
@@ -102,6 +107,14 @@ class SpeechService {
     if (typeof this.onStateChange === 'function') {
       this.onStateChange(speaking);
     }
+  }
+
+  setVoiceEngine(engine) {
+    this.voiceEngine = engine === 'openai' ? 'openai' : 'browser';
+  }
+
+  getVoiceEngine() {
+    return this.voiceEngine;
   }
 
   setProfile(profile) {
@@ -181,29 +194,36 @@ class SpeechService {
 
   stop() {
     this._playToken += 1;
+
+    if (this._activeAbortController) {
+      try {
+        this._activeAbortController.abort();
+      } catch {
+        // ignora
+      }
+      this._activeAbortController = null;
+    }
+
+    if (typeof this._activeAudioCleanup === 'function') {
+      this._activeAudioCleanup();
+      this._activeAudioCleanup = null;
+    }
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     this._setSpeakingState(false);
   }
 
-  speak(text, caseData = null) {
-    if (caseData) {
-      this.setProfileFromCase(caseData);
+  _speakWithBrowser(cleaned, token) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this._setSpeakingState(false);
+      return;
     }
-
-    this.stop();
-
-    if (!this.enabled) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-    const cleaned = cleanTextForSpeech(text);
-    if (!cleaned) return;
 
     const sentences = splitIntoSentences(cleaned);
     const voice = this._pickVoice();
     const prosody = this._getProsody();
-    const token = this._playToken;
 
     let index = 0;
 
@@ -260,6 +280,88 @@ class SpeechService {
     };
 
     speakNext();
+  }
+
+  async _speakWithOpenAI(cleaned, caseData, token) {
+    const controller = new AbortController();
+    this._activeAbortController = controller;
+
+    try {
+      const { audio, cleanup } = await synthesizeOpenAIVoice({
+        text: cleaned,
+        speakerProfile: this.profile,
+        caseData,
+        signal: controller.signal,
+      });
+
+      if (token !== this._playToken || !this.enabled) {
+        cleanup();
+        return;
+      }
+
+      this._activeAudioCleanup = cleanup;
+
+      audio.onplay = () => {
+        if (token === this._playToken) {
+          this._setSpeakingState(true);
+        }
+      };
+
+      audio.onended = () => {
+        if (this._activeAudioCleanup === cleanup) {
+          this._activeAudioCleanup = null;
+        }
+        cleanup();
+        if (token === this._playToken) {
+          this._setSpeakingState(false);
+        }
+      };
+
+      audio.onerror = () => {
+        if (this._activeAudioCleanup === cleanup) {
+          this._activeAudioCleanup = null;
+        }
+        cleanup();
+        if (token === this._playToken && this.enabled) {
+          this._speakWithBrowser(cleaned, token);
+        }
+      };
+
+      await audio.play();
+    } catch (err) {
+      if (err?.name === 'AbortError' || token !== this._playToken) {
+        return;
+      }
+      console.warn('[SpeechService] Fallback para voz do navegador:', err?.message || err);
+      if (token === this._playToken && this.enabled) {
+        this._speakWithBrowser(cleaned, token);
+      }
+    } finally {
+      if (this._activeAbortController === controller) {
+        this._activeAbortController = null;
+      }
+    }
+  }
+
+  speak(text, caseData = null) {
+    if (caseData) {
+      this.setProfileFromCase(caseData);
+    }
+
+    this.stop();
+
+    if (!this.enabled) return;
+
+    const cleaned = cleanTextForSpeech(text);
+    if (!cleaned) return;
+
+    const token = this._playToken;
+
+    if (this.voiceEngine === 'openai') {
+      this._speakWithOpenAI(cleaned, caseData, token);
+    } else {
+      this._speakWithBrowser(cleaned, token);
+    }
   }
 }
 

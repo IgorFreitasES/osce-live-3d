@@ -1,6 +1,54 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Loader2, Paperclip, Save, Sparkles, X } from 'lucide-react';
-import { extractCaseFromMaterial } from '../services/geminiService.js';
+import {
+  DEFAULT_PATIENT_BEHAVIOR,
+  extractCaseFromMaterial,
+  normalizePatientBehavior,
+} from '../services/geminiService.js';
+
+const EMOTIONAL_STATES = [
+  'Tranquilo',
+  'Ansioso',
+  'Assustado',
+  'Irritado',
+  'Triste',
+  'Confuso',
+];
+
+const PHYSICAL_CONDITIONS = [
+  'Sem alterações aparentes',
+  'Cansado',
+  'Com dor',
+  'Com falta de ar',
+  'Debilitado',
+];
+
+const BODY_POSTURES = [
+  'Postura natural',
+  'Curvado, demonstrando desconforto',
+  'Agitado, movimentando-se constantemente',
+  'Imóvel, com pouca movimentação',
+];
+
+const COMMUNICATION_STYLES = [
+  'Formal e objetivo',
+  'Informal, linguagem popular',
+  'Pouco comunicativo',
+  'Comunicativo e detalhista',
+];
+
+function buildBehaviorPreviewText(behavior) {
+  const emo = (behavior.emotionalState || DEFAULT_PATIENT_BEHAVIOR.emotionalState).toLowerCase();
+  const cond = (
+    behavior.physicalCondition || DEFAULT_PATIENT_BEHAVIOR.physicalCondition
+  ).toLowerCase();
+  const posture = (behavior.bodyPosture || DEFAULT_PATIENT_BEHAVIOR.bodyPosture).toLowerCase();
+  const comm = (
+    behavior.communicationStyle || DEFAULT_PATIENT_BEHAVIOR.communicationStyle
+  ).toLowerCase();
+
+  return `O paciente será ${emo}, estará na condição "${cond}", apresentará ${posture} e falará de maneira ${comm}.`;
+}
 
 export default function CaseCreatorModal({
   initialCase = null,
@@ -15,6 +63,18 @@ export default function CaseCreatorModal({
   const [patientProfile, setPatientProfile] = useState('child_girl');
   const [accompaniedBy, setAccompaniedBy] = useState('');
   const [companionProfile, setCompanionProfile] = useState('mother');
+  const [emotionalState, setEmotionalState] = useState(
+    DEFAULT_PATIENT_BEHAVIOR.emotionalState
+  );
+  const [physicalCondition, setPhysicalCondition] = useState(
+    DEFAULT_PATIENT_BEHAVIOR.physicalCondition
+  );
+  const [bodyPosture, setBodyPosture] = useState(
+    DEFAULT_PATIENT_BEHAVIOR.bodyPosture
+  );
+  const [communicationStyle, setCommunicationStyle] = useState(
+    DEFAULT_PATIENT_BEHAVIOR.communicationStyle
+  );
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [question1, setQuestion1] = useState('');
   const [answer1, setAnswer1] = useState('');
@@ -40,6 +100,10 @@ export default function CaseCreatorModal({
       setPatientProfile('child_girl');
       setAccompaniedBy('');
       setCompanionProfile('mother');
+      setEmotionalState(DEFAULT_PATIENT_BEHAVIOR.emotionalState);
+      setPhysicalCondition(DEFAULT_PATIENT_BEHAVIOR.physicalCondition);
+      setBodyPosture(DEFAULT_PATIENT_BEHAVIOR.bodyPosture);
+      setCommunicationStyle(DEFAULT_PATIENT_BEHAVIOR.communicationStyle);
       setChiefComplaint('');
       setQuestion1('');
       setAnswer1('');
@@ -60,6 +124,7 @@ export default function CaseCreatorModal({
     const firstRightMgmt = (initialCase.managementOptions || []).find(
       (m) => m.id !== 'mgmt_wrong_1'
     );
+    const behavior = normalizePatientBehavior(initialCase);
 
     setTitle(initialCase.title || '');
     setSpecialty(initialCase.specialty || 'Pediatria');
@@ -72,11 +137,16 @@ export default function CaseCreatorModal({
     setAccompaniedBy(initialCase.patient?.accompaniedBy || '');
     setCompanionProfile(
       initialCase.patient?.accompaniedBy
-        ? initialCase.patient?.companionProfile && initialCase.patient.companionProfile !== 'none'
+        ? initialCase.patient?.companionProfile &&
+          initialCase.patient.companionProfile !== 'none'
           ? initialCase.patient.companionProfile
           : 'mother'
         : 'none'
     );
+    setEmotionalState(behavior.emotionalState);
+    setPhysicalCondition(behavior.physicalCondition);
+    setBodyPosture(behavior.bodyPosture);
+    setCommunicationStyle(behavior.communicationStyle);
     setChiefComplaint(initialCase.patient?.chiefComplaint || '');
     setQuestion1(firstTopic?.label || '');
     setAnswer1(firstTopic?.response || '');
@@ -138,6 +208,10 @@ export default function CaseCreatorModal({
             : 'mother'
           : 'none'
       );
+      if (parsed.emotionalState) setEmotionalState(parsed.emotionalState);
+      if (parsed.physicalCondition) setPhysicalCondition(parsed.physicalCondition);
+      if (parsed.bodyPosture) setBodyPosture(parsed.bodyPosture);
+      if (parsed.communicationStyle) setCommunicationStyle(parsed.communicationStyle);
       if (parsed.chiefComplaint) setChiefComplaint(parsed.chiefComplaint);
       if (parsed.question1) setQuestion1(parsed.question1);
       if (parsed.answer1) setAnswer1(parsed.answer1);
@@ -146,7 +220,9 @@ export default function CaseCreatorModal({
       if (parsed.wrongDiag) setWrongDiag(parsed.wrongDiag);
       if (parsed.correctMgmt) setCorrectMgmt(parsed.correctMgmt);
 
-      setAiSuccess('Campos preenchidos pela IA! Confira os dados abaixo antes de salvar.');
+      setAiSuccess(
+        'Campos preenchidos pela IA! Confira os dados abaixo antes de salvar.'
+      );
     } catch (err) {
       console.error('[AI Case Extractor]', err);
       setAiError(
@@ -161,15 +237,25 @@ export default function CaseCreatorModal({
     e.preventDefault();
     if (!title || !patientName || !correctDiag) return;
 
-    const isChild = patientProfile === 'child_girl' || patientProfile === 'child_boy';
-    const hasCompanion = Boolean(accompaniedBy.trim()) && companionProfile !== 'none';
+    const isChild =
+      patientProfile === 'child_girl' || patientProfile === 'child_boy';
+    const hasCompanion =
+      Boolean(accompaniedBy.trim()) && companionProfile !== 'none';
     const cleanWrongDiag = wrongDiag || 'Diagnóstico diferencial não confirmado';
     const cleanMgmt = correctMgmt || 'Conduta protocolar de primeira linha';
     const cleanQuestion = question1 || 'Investigar início e evolução dos sintomas';
     const cleanAnswer =
       answer1 || 'Os sintomas começaram há cerca de 48 horas e vieram piorando.';
     const cleanExam =
-      examResult || 'Sinais vitais aferidos; achados compatíveis com a hipótese clínica.';
+      examResult ||
+      'Sinais vitais aferidos; achados compatíveis com a hipótese clínica.';
+
+    const behaviorPayload = {
+      emotionalState,
+      physicalCondition,
+      bodyPosture,
+      communicationStyle,
+    };
 
     const baseTopics = initialCase?.anamneseTopics?.length
       ? initialCase.anamneseTopics.map((t, idx) =>
@@ -179,7 +265,15 @@ export default function CaseCreatorModal({
           {
             id: 'topic_custom_1',
             label: cleanQuestion,
-            keywords: ['inicio', 'sintoma', 'tempo', 'febre', 'dor', 'como', 'quando'],
+            keywords: [
+              'inicio',
+              'sintoma',
+              'tempo',
+              'febre',
+              'dor',
+              'como',
+              'quando',
+            ],
             response: cleanAnswer,
           },
         ];
@@ -204,6 +298,7 @@ export default function CaseCreatorModal({
       specialty,
       scenario,
       durationSeconds: initialCase?.durationSeconds || 420,
+      behavior: behaviorPayload,
       patient: {
         ...(initialCase?.patient || {}),
         name: patientName,
@@ -211,6 +306,7 @@ export default function CaseCreatorModal({
         isChild,
         accompaniedBy: hasCompanion ? accompaniedBy.trim() : null,
         companionProfile: hasCompanion ? companionProfile : 'none',
+        behavior: behaviorPayload,
         shirtColor:
           patientProfile === 'child_girl'
             ? '#f472b6'
@@ -230,7 +326,10 @@ export default function CaseCreatorModal({
       diagnosisOptions: [correctDiag, cleanWrongDiag],
       managementOptions: [
         { id: 'mgmt_custom_1', label: cleanMgmt },
-        { id: 'mgmt_wrong_1', label: 'Conduta expectante sem orientação de retorno' },
+        {
+          id: 'mgmt_wrong_1',
+          label: 'Conduta expectante sem orientação de retorno',
+        },
       ],
       checklist: [
         {
@@ -275,6 +374,13 @@ export default function CaseCreatorModal({
     onSaveCase(savedCase);
   };
 
+  const behaviorPreview = buildBehaviorPreviewText({
+    emotionalState,
+    physicalCondition,
+    bodyPosture,
+    communicationStyle,
+  });
+
   return (
     <div className="w-full py-2">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 max-w-3xl mx-auto space-y-5">
@@ -285,7 +391,8 @@ export default function CaseCreatorModal({
               : 'Cadastrar Nova Estação OSCE (30 Pontos)'}
           </h2>
           <p className="text-xs text-slate-400">
-            Importe um PDF/texto para a IA preencher automaticamente ou edite os campos manualmente.
+            Importe um PDF/texto para a IA preencher automaticamente ou edite os
+            campos manualmente.
           </p>
         </div>
 
@@ -360,14 +467,20 @@ export default function CaseCreatorModal({
           </div>
 
           {aiError && <p className="text-rose-400 text-[11px]">{aiError}</p>}
-          {aiSuccess && <p className="text-emerald-400 text-[11px] font-medium">{aiSuccess}</p>}
+          {aiSuccess && (
+            <p className="text-emerald-400 text-[11px] font-medium">
+              {aiSuccess}
+            </p>
+          )}
         </div>
 
         {/* Formulário de Conferência e Edição */}
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Título da Estação *</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Título da Estação *
+              </label>
               <input
                 required
                 value={title}
@@ -378,7 +491,9 @@ export default function CaseCreatorModal({
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Especialidade</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Especialidade
+              </label>
               <select
                 value={specialty}
                 onChange={(e) => setSpecialty(e.target.value)}
@@ -386,14 +501,18 @@ export default function CaseCreatorModal({
               >
                 <option value="Pediatria">Pediatria</option>
                 <option value="Clínica Médica">Clínica Médica</option>
-                <option value="Ginecologia e Obstetrícia">Ginecologia e Obstetrícia</option>
+                <option value="Ginecologia e Obstetrícia">
+                  Ginecologia e Obstetrícia
+                </option>
                 <option value="Cirurgia">Cirurgia</option>
                 <option value="Saúde Coletiva">Saúde Coletiva</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Cenário 3D</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Cenário 3D
+              </label>
               <select
                 value={scenario}
                 onChange={(e) => setScenario(e.target.value)}
@@ -427,8 +546,12 @@ export default function CaseCreatorModal({
                 onChange={(e) => setPatientProfile(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
               >
-                <option value="child_girl">Criança — Menina (boneca infantil + voz infantil)</option>
-                <option value="child_boy">Criança — Menino (boneco infantil + voz infantil)</option>
+                <option value="child_girl">
+                  Criança — Menina (boneca infantil + voz infantil)
+                </option>
+                <option value="child_boy">
+                  Criança — Menino (boneco infantil + voz infantil)
+                </option>
                 <option value="adult_female">Adulta — Mulher</option>
                 <option value="adult_male">Adulto — Homem</option>
                 <option value="elderly_female">Idosa — Mulher</option>
@@ -463,12 +586,104 @@ export default function CaseCreatorModal({
                 onChange={(e) => setCompanionProfile(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
               >
-                <option value="none">Sem acompanhante (paciente fala sozinho)</option>
+                <option value="none">
+                  Sem acompanhante (paciente fala sozinho)
+                </option>
                 <option value="mother">Mãe (mulher adulta)</option>
                 <option value="father">Pai (homem adulto)</option>
                 <option value="elderly_female">Avó / Idosa</option>
                 <option value="elderly_male">Avô / Idoso</option>
               </select>
+            </div>
+          </div>
+
+          {/* Comportamento e apresentação do paciente */}
+          <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+            <div>
+              <h3 className="text-xs font-bold text-cyan-300 uppercase tracking-wider">
+                Comportamento e apresentação do paciente
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Orienta a interpretação emocional, o tom de voz e a apresentação
+                física do caso.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Estado emocional
+                </label>
+                <select
+                  value={emotionalState}
+                  onChange={(e) => setEmotionalState(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
+                >
+                  {EMOTIONAL_STATES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Condição física
+                </label>
+                <select
+                  value={physicalCondition}
+                  onChange={(e) => setPhysicalCondition(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
+                >
+                  {PHYSICAL_CONDITIONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Postura corporal
+                </label>
+                <select
+                  value={bodyPosture}
+                  onChange={(e) => setBodyPosture(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
+                >
+                  {BODY_POSTURES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Estilo de comunicação
+                </label>
+                <select
+                  value={communicationStyle}
+                  onChange={(e) => setCommunicationStyle(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"
+                >
+                  {COMMUNICATION_STYLES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-3 py-2 text-[11px] text-slate-300">
+              <span className="font-semibold text-cyan-300">
+                Interpretação gerada:{' '}
+              </span>
+              {behaviorPreview}
             </div>
           </div>
 
@@ -510,7 +725,9 @@ export default function CaseCreatorModal({
           </div>
 
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">Achados do Exame Físico</label>
+            <label className="block text-slate-300 font-semibold mb-1">
+              Achados do Exame Físico
+            </label>
             <input
               value={examResult}
               onChange={(e) => setExamResult(e.target.value)}
@@ -521,7 +738,9 @@ export default function CaseCreatorModal({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Diagnóstico Correto *</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Diagnóstico Correto *
+              </label>
               <input
                 required
                 value={correctDiag}
@@ -531,7 +750,9 @@ export default function CaseCreatorModal({
               />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Diagnóstico Distrator</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Diagnóstico Distrator
+              </label>
               <input
                 value={wrongDiag}
                 onChange={(e) => setWrongDiag(e.target.value)}
@@ -540,7 +761,9 @@ export default function CaseCreatorModal({
               />
             </div>
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">Conduta Esperada</label>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Conduta Esperada
+              </label>
               <input
                 value={correctMgmt}
                 onChange={(e) => setCorrectMgmt(e.target.value)}

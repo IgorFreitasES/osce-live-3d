@@ -4,6 +4,91 @@
  */
 const PROXY_URL = 'https://osce-gemini-proxy.igortrindade2019freitas.workers.dev';
 
+export const DEFAULT_PATIENT_BEHAVIOR = {
+  emotionalState: 'Tranquilo',
+  physicalCondition: 'Sem alterações aparentes',
+  bodyPosture: 'Postura natural',
+  communicationStyle: 'Formal e objetivo',
+};
+
+export function normalizePatientBehavior(caseData = null) {
+  const raw =
+    caseData?.behavior ||
+    caseData?.patient?.behavior ||
+    caseData?.patient ||
+    {};
+
+  return {
+    emotionalState:
+      raw.emotionalState ||
+      caseData?.emotionalState ||
+      DEFAULT_PATIENT_BEHAVIOR.emotionalState,
+    physicalCondition:
+      raw.physicalCondition ||
+      caseData?.physicalCondition ||
+      DEFAULT_PATIENT_BEHAVIOR.physicalCondition,
+    bodyPosture:
+      raw.bodyPosture ||
+      caseData?.bodyPosture ||
+      DEFAULT_PATIENT_BEHAVIOR.bodyPosture,
+    communicationStyle:
+      raw.communicationStyle ||
+      caseData?.communicationStyle ||
+      DEFAULT_PATIENT_BEHAVIOR.communicationStyle,
+  };
+}
+
+function buildBehaviorActingGuidance(behavior) {
+  const lines = [
+    `Estado emocional: ${behavior.emotionalState}.`,
+    `Condição física: ${behavior.physicalCondition}.`,
+    `Postura corporal: ${behavior.bodyPosture}.`,
+    `Estilo de comunicação: ${behavior.communicationStyle}.`,
+  ];
+
+  const cond = String(behavior.physicalCondition || '').toLowerCase();
+  const emo = String(behavior.emotionalState || '').toLowerCase();
+  const style = String(behavior.communicationStyle || '').toLowerCase();
+
+  if (cond.includes('dor') || cond.includes('falta de ar') || cond.includes('debilitado')) {
+    lines.push(
+      'Como há desconforto físico ou sintoma ativo, use frases mais curtas e naturais, com pausas breves (...) quando fizer sentido, mostrando incômodo real sem exageros teatrais.'
+    );
+  } else if (cond.includes('cansado')) {
+    lines.push(
+      'Como há cansaço, responda de forma mais econômica e pausada, sem respostas longas.'
+    );
+  }
+
+  if (emo.includes('ansioso') || emo.includes('assustado')) {
+    lines.push(
+      'Demonstre preocupação ou receio de forma humana, fazendo pequenas hesitações quando inseguro.'
+    );
+  } else if (emo.includes('irritado')) {
+    lines.push(
+      'Demonstre impaciência moderada e objetividade, sem perder a verossimilhança clínica.'
+    );
+  } else if (emo.includes('confuso')) {
+    lines.push(
+      'Mostre leve dificuldade para organizar datas ou detalhes exatos se não tiver certeza.'
+    );
+  }
+
+  if (style.includes('informal') || style.includes('popular')) {
+    lines.push('Use linguagem coloquial simples do dia a dia, evitando termos médicos técnicos.');
+  } else if (style.includes('pouco comunicativo')) {
+    lines.push('Seja direto e sucinto; só dê detalhes extras se o médico perguntar.');
+  } else if (style.includes('comunicativo') || style.includes('detalhista')) {
+    lines.push('Relate os detalhes percebidos com clareza, mantendo-se fiel aos fatos do caso.');
+  }
+
+  lines.push(
+    'Nunca escreva indicações cênicas entre parênteses ou asteriscos (como "(suspira)" ou "*tosse*"), pois o texto é falado em voz alta.'
+  );
+
+  return lines.join(' ');
+}
+
 function resolveIsFemaleDoctor(studentProfile, caseData = null) {
   return (
     studentProfile?.titleStyle === 'Dra.' ||
@@ -61,6 +146,8 @@ export function buildPatientSystemPrompt(
   const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
   const shortAddress = getShortDoctorAddress(studentProfile, caseData);
   const alreadyGreeted = (messages || []).some((m) => m.sender === 'patient');
+  const behavior = normalizePatientBehavior(caseData);
+  const actingGuidance = buildBehaviorActingGuidance(behavior);
 
   const speakerPersona = caseData?.patient?.accompaniedBy
     ? `${caseData.patient.accompaniedBy} (acompanhante de ${caseData.patient.name})`
@@ -71,6 +158,7 @@ export function buildPatientSystemPrompt(
     `Caso clínico: ${caseData?.title || 'Atendimento clínico'}.`,
     `Cenário: ${caseData?.scenario || 'consultorio'}.`,
     `Queixa principal inicial: "${caseData?.patient?.chiefComplaint || ''}".`,
+    `Perfil comportamental e físico do caso:\n${actingGuidance}`,
     `Forma correta de chamar o médico quando necessário: "${shortAddress}" (escreva sempre por extenso "${isFemale ? 'Doutora' : 'Doutor'}", nunca use "Dr." ou "Dra.", e nunca use o sobrenome ou nome completo).`,
     isFemale
       ? 'A profissional que está atendendo é do sexo feminino: caso mencione o título ou se refira a ela, use sempre o feminino ("Doutora", "ela"), nunca "Doutor" no masculino.'
@@ -125,7 +213,7 @@ export async function generatePatientReply({
     },
     contents: historyContents,
     generationConfig: {
-      temperature: 0.65,
+      temperature: 0.7,
       maxOutputTokens: 160,
     },
   };
@@ -145,10 +233,17 @@ export async function generatePatientReply({
     const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     if (!aiText) return { text: fallbackReply, usedAI: false };
 
+    const cleanedText = aiText
+      .replace(/\s*\([^)]*\)\s*/g, ' ')
+      .replace(/\s*\*[^*]*\*\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const finalText = cleanedText || aiText;
     const isFemale = resolveIsFemaleDoctor(studentProfile, caseData);
     const normalizedReply = isFemale
-      ? aiText.replace(/\bDoutor\b/g, 'Doutora').replace(/\bdoutor\b/g, 'doutora')
-      : aiText;
+      ? finalText.replace(/\bDoutor\b/g, 'Doutora').replace(/\bdoutor\b/g, 'doutora')
+      : finalText;
 
     return { text: normalizedReply, usedAI: true };
   } catch (err) {
@@ -188,6 +283,10 @@ export async function extractCaseFromMaterial({ rawText = '', fileData = null })
     '  "patientProfile": "child_girl | child_boy | adult_female | adult_male | elderly_female | elderly_male",',
     '  "accompaniedBy": "Nome/parentesco do acompanhante ou string vazia se vier sozinho",',
     '  "companionProfile": "none | mother | father | elderly_female | elderly_male",',
+    '  "emotionalState": "Tranquilo | Ansioso | Assustado | Irritado | Triste | Confuso",',
+    '  "physicalCondition": "Sem alterações aparentes | Cansado | Com dor | Com falta de ar | Debilitado",',
+    '  "bodyPosture": "Postura natural | Curvado, demonstrando desconforto | Agitado, movimentando-se constantemente | Imóvel, com pouca movimentação",',
+    '  "communicationStyle": "Formal e objetivo | Informal, linguagem popular | Pouco comunicativo | Comunicativo e detalhista",',
     '  "chiefComplaint": "Fala inicial natural em primeira pessoa do paciente ou acompanhante",',
     '  "question1": "Principal pergunta/tópico da anamnese",',
     '  "answer1": "Resposta realista do paciente/acompanhante a essa pergunta",',

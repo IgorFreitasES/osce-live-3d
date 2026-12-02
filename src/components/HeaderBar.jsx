@@ -1,5 +1,13 @@
 import React from 'react';
-import { ArrowLeft, Clock, LogOut, Volume2, VolumeX, XCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  AudioWaveform,
+  Clock,
+  LogOut,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from 'lucide-react';
 
 function formatTime(seconds) {
   const mins = Math.floor(Math.max(0, seconds) / 60);
@@ -12,12 +20,15 @@ export default function HeaderBar({
   stationStarted,
   voiceEnabled,
   onToggleVoice,
+  voiceEngine = 'browser',
+  onToggleVoiceEngine,
   studentProfile,
   onBackToCases,
   onCancelStation,
   onLogout,
 }) {
   const isLowTime = stationStarted && timeLeft <= 60;
+  const isOpenAIVoice = voiceEngine === 'openai';
   const formattedName = studentProfile?.name
     ? `${studentProfile.titleStyle || 'Dr.'} ${studentProfile.name}`
     : '';
@@ -72,24 +83,46 @@ export default function HeaderBar({
           <span>{formatTime(timeLeft)}</span>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleVoice}
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
-          title={voiceEnabled ? 'Desativar voz do paciente' : 'Ativar voz do paciente'}
-        >
-          {voiceEnabled ? (
-            <>
-              <Volume2 className="w-4 h-4 text-cyan-400" />
-              <span className="hidden sm:inline">Voz Ligada</span>
-            </>
-          ) : (
-            <>
-              <VolumeX className="w-4 h-4 text-slate-400" />
-              <span className="hidden sm:inline">Voz Off</span>
-            </>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleVoice}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+            title={voiceEnabled ? 'Desativar voz do paciente' : 'Ativar voz do paciente'}
+          >
+            {voiceEnabled ? (
+              <>
+                <Volume2 className="w-4 h-4 text-cyan-400" />
+                <span className="hidden sm:inline">Voz Ligada</span>
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-4 h-4 text-slate-400" />
+                <span className="hidden sm:inline">Voz Off</span>
+              </>
+            )}
+          </button>
+
+          {onToggleVoiceEngine && (
+            <button
+              type="button"
+              onClick={onToggleVoiceEngine}
+              aria-pressed={isOpenAIVoice}
+              title={
+                isOpenAIVoice
+                  ? 'Voz experimental OpenAI ativa — clique para voltar à voz padrão'
+                  : 'Voz padrão do navegador — clique para testar voz OpenAI'
+              }
+              className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                isOpenAIVoice
+                  ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/50 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
+                  : 'bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <AudioWaveform className="w-4 h-4" />
+            </button>
           )}
-        </button>
+        </div>
 
         <button
           type="button"

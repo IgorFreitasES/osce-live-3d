@@ -13,6 +13,39 @@ import {
   createXrayNegatoscopeTexture,
 } from '../three/sceneTextures.js';
 
+function resolvePostureProfile(caseData) {
+  const raw =
+    caseData?.behavior ||
+    caseData?.patient?.behavior ||
+    caseData ||
+    {};
+  const postureText = String(raw.bodyPosture || '').toLowerCase();
+  const conditionText = String(raw.physicalCondition || '').toLowerCase();
+  const emotionText = String(raw.emotionalState || '').toLowerCase();
+
+  let mode = 'natural';
+  if (postureText.includes('curvado') || postureText.includes('desconforto')) {
+    mode = 'hunched';
+  } else if (postureText.includes('agitado') || postureText.includes('movimentando')) {
+    mode = 'restless';
+  } else if (postureText.includes('imóvel') || postureText.includes('imovel') || postureText.includes('pouca movimentação')) {
+    mode = 'still';
+  } else if (conditionText.includes('dor') || conditionText.includes('falta de ar')) {
+    mode = 'hunched';
+  } else if (emotionText.includes('ansioso') || emotionText.includes('assustado')) {
+    mode = 'restless';
+  }
+
+  return {
+    mode,
+    isDistressed:
+      mode === 'hunched' ||
+      conditionText.includes('dor') ||
+      conditionText.includes('falta de ar') ||
+      conditionText.includes('debilitado'),
+  };
+}
+
 function createCharacterRig({
   shirtColor = '#2563eb',
   pantsColor = '#1e293b',
@@ -588,7 +621,6 @@ export default function SceneViewport({
 
     let patientSeatX = 0.25;
     let patientSeatZ = -0.55;
-    // Giro para a esquerda (+Math.PI / 2) a partir de -Math.PI * 0.65 -> -Math.PI * 0.15
     let patientFaceAngle = -Math.PI * 0.15;
 
     const bedX = 1.45;
@@ -599,7 +631,6 @@ export default function SceneViewport({
     const wardCompanionZ = -0.25;
     const wardCompanionYaw = -Math.PI * 0.75;
 
-    // Meia volta (+Math.PI) a partir de -0.35 -> Math.PI - 0.35
     const doctorStartX = isEnfermaria ? -1.15 : -0.52;
     const doctorStartZ = isEnfermaria ? 0.68 : 0.68;
     const doctorTargetX = isEnfermaria ? 0.42 : -0.52;
@@ -1035,6 +1066,8 @@ export default function SceneViewport({
         caseData: currentCase,
       } = stateRef.current;
 
+      const postureInfo = resolvePostureProfile(currentCase);
+
       if (currentCase?.id !== lastCaseId) {
         lastCaseId = currentCase?.id;
         doorAngle = 0;
@@ -1257,6 +1290,24 @@ export default function SceneViewport({
       }
 
       const talker = isEnfermaria && companionRig ? companionRig : speakerRig;
+      const patientTargetRig = isEnfermaria ? speakerRig : childRig || speakerRig;
+
+      if (patientTargetRig && (isEnfermaria || phase === 'seated')) {
+        if (postureInfo.mode === 'hunched') {
+          patientTargetRig.torsoPivot.rotation.x = isEnfermaria ? -0.12 : 0.16;
+          patientTargetRig.headGroup.rotation.x = isEnfermaria ? 0.22 : 0.12;
+          patientTargetRig.leftArmPivot.rotation.x = -0.45;
+          patientTargetRig.rightArmPivot.rotation.x = -0.45;
+        } else if (postureInfo.mode === 'restless') {
+          const fidget = Math.sin(elapsed * 4.5) * 0.04;
+          patientTargetRig.torsoPivot.rotation.z = fidget;
+          patientTargetRig.headGroup.rotation.y = Math.sin(elapsed * 3.2) * 0.09;
+        } else if (postureInfo.mode === 'still') {
+          patientTargetRig.torsoPivot.rotation.set(0, 0, 0);
+          patientTargetRig.headGroup.rotation.set(isEnfermaria ? 0.14 : 0, 0, 0);
+        }
+      }
+
       if (speakingNow) {
         talker.jawMesh.position.y =
           talker.baseJawY - Math.abs(Math.sin(elapsed * 15)) * 0.018;
@@ -1266,7 +1317,14 @@ export default function SceneViewport({
       } else {
         talker.jawMesh.position.y = talker.baseJawY;
         if (!isEnfermaria || companionRig) {
-          talker.headGroup.rotation.x = 0;
+          talker.headGroup.rotation.x =
+            patientTargetRig === talker && postureInfo.mode === 'hunched'
+              ? isEnfermaria
+                ? 0.22
+                : 0.12
+              : isEnfermaria
+              ? 0.14
+              : 0;
         }
       }
 

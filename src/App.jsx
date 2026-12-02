@@ -153,6 +153,7 @@ export default function App() {
   const [stationStarted, setStationStarted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(activeCase.durationSeconds);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceEngine, setVoiceEngine] = useState('browser'); // 'browser' | 'openai'
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   const [inputMode, setInputMode] = useState(() => {
@@ -169,6 +170,10 @@ export default function App() {
   const [sessionState, setSessionState] = useState(createEmptySession());
   const [evaluation, setEvaluation] = useState(null);
   const [savingCase, setSavingCase] = useState(false);
+
+  useEffect(() => {
+    speechService.setVoiceEngine(voiceEngine);
+  }, [voiceEngine]);
 
   useEffect(() => {
     const unsubscribe = subscribeToCases((loadedCases) => {
@@ -393,6 +398,15 @@ export default function App() {
     const next = !voiceEnabled;
     setVoiceEnabled(next);
     speechService.setEnabled(next);
+  };
+
+  const handleToggleVoiceEngine = () => {
+    setVoiceEngine((prev) => {
+      const next = prev === 'openai' ? 'browser' : 'openai';
+      speechService.stop();
+      speechService.setVoiceEngine(next);
+      return next;
+    });
   };
 
   const handleStartStation = () => {
@@ -813,6 +827,8 @@ export default function App() {
         stationStarted={stationStarted}
         voiceEnabled={voiceEnabled}
         onToggleVoice={handleToggleVoice}
+        voiceEngine={voiceEngine}
+        onToggleVoiceEngine={handleToggleVoiceEngine}
         studentProfile={{
           ...studentProfile,
           avatarGender: doctorGender,
